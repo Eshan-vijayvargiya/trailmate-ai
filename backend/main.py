@@ -31,6 +31,7 @@ app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("ALLOWED_ORIGINS
                    allow_methods=["GET", "POST", "DELETE"], allow_headers=["*"])
 SESSIONS: "OrderedDict[str, list]" = OrderedDict()   # session id -> chat history (kept in memory)
 PENDING: dict = {}                                   # session -> last quote waiting for the customer's yes
+LAST_ACT: dict = {}                                  # session -> last activity the chat was about
 MAX_SESSIONS = 500
 RATE: dict = {}                                      # session id -> recent request times
 
@@ -188,12 +189,15 @@ def chat(body: ChatIn, authorization: str | None = Header(None)):
         PENDING[key] = out["quote"]
     if out.get("lead"):
         PENDING.pop(key, None)
-    out["ui"] = agent.ui_hints(out["reply"], PENDING.get(key), out["cards"], out["lead"])
+    if out["cards"] or out.get("quote"):
+        LAST_ACT[key] = (out.get("quote") or {}).get("activity_id") or out["cards"][0]["id"]
+    out["ui"] = agent.ui_hints(out["reply"], PENDING.get(key), out["cards"], out["lead"], LAST_ACT.get(key))
     out.pop("quote", None)
     history += [{"role": "user", "content": body.message}, {"role": "assistant", "content": out["reply"]}]
     SESSIONS[key] = history[-agent.HISTORY:]
     while len(SESSIONS) > MAX_SESSIONS:
-        PENDING.pop(SESSIONS.popitem(last=False)[0], None)
+        old = SESSIONS.popitem(last=False)[0]
+        PENDING.pop(old, None), LAST_ACT.pop(old, None)
     return {"session_id": sid, **out}
 
 

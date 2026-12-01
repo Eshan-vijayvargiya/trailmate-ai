@@ -6,6 +6,14 @@
   const sendBtn = document.querySelector(".send"), micBtn = $("#mic"), speakBox = $("#speak");
   let sessionId = sessionStorage.getItem("tm_session") || null;
   let lang = "en", busy = false, catalogue = [];
+  const CHIPS = {
+    en: ["Paragliding near Ahmedabad this month", "Snow trek in March for 4 people", "Scuba for a beginner, under ₹5,000"],
+    hi: ["अहमदाबाद के पास पैराग्लाइडिंग", "मार्च में 4 लोगों के लिए बर्फ़ वाला ट्रेक", "₹5,000 से कम में शुरुआती स्कूबा"],
+  };
+  const HELLO = {
+    en: "Hi, I'm TrailMate. Tell me what kind of thrill you want, where you're starting from and when. I'll find it, price it and hold a slot. You'll be asked to sign in before your first message.",
+    hi: "नमस्ते, मैं TrailMate हूँ। बताइए कैसा रोमांच चाहिए, आप कहाँ से आएँगे और कब। मैं ढूँढकर दाम बताऊँगा और स्लॉट होल्ड करूँगा। पहला मैसेज भेजने से पहले साइन इन करना होगा।",
+  };
   const rupees = n => "₹" + Number(n).toLocaleString("en-IN");
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -173,6 +181,9 @@
     lang = b.dataset.lang;
     document.querySelectorAll(".lang button").forEach(x => x.setAttribute("aria-pressed", x === b));
     input.placeholder = lang === "hi" ? "दिल्ली के पास राफ्टिंग, 3 लोग, अगले शनिवार" : "Rafting near Delhi for 3 next Saturday";
+    $("#chips").innerHTML = CHIPS[lang].map(t => `<button type="button">${t}</button>`).join("");
+    const hello = $("#log .msg.bot");
+    if (hello && $("#log").children.length === 1) hello.textContent = HELLO[lang];
   }));
 
   // ---------- calendar, confirm buttons and the advance payment ----------

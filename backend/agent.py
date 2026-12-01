@@ -7,6 +7,7 @@ Every tool call is recorded, so the website can show the agent's steps live.
 """
 import json
 import re
+import unicodedata
 import os
 from datetime import date
 
@@ -23,7 +24,7 @@ INDEX = "\n".join(f"{a['id']} | {a['name']} | {a['place']} | from Rs {a['price']
                   for a in tools.ACTIVITIES)
 
 SYSTEM = f"""You are TrailMate, a friendly booking agent for an Indian adventure-travel company.
-Today is {{today}}. Reply in the customer's language (English, Hindi or Hinglish), {{lang_hint}}
+Today is {{today}}. Language: reply {{lang_hint}}
 
 How you work:
 - Recommend only activities from the catalogue below. Use search_activities to filter (price, month, age, city).
@@ -41,6 +42,7 @@ How you work:
 - Never say "let me check" or "let me fetch": call the tool now, in this same turn, and give the answer.
   When the customer names an activity, people and a date, search AND quote before you reply.
 - If something isn't in the catalogue, say so and suggest the closest option.
+- Never show activity ids (like PRG-SAP) to the customer; use the activity and place names.
 
 Catalogue (id | name | place | price | nearest city):
 {INDEX}"""
@@ -78,8 +80,9 @@ def describe(name, args, result):
 def run_turn(history, message, api_key, lang="en", llm=groq_chat, user=None, on_tool=None):
     """history: list of {'role','content'} from earlier turns (kept by the server per session).
     Returns reply text, the steps taken, activity cards to show, and any lead created."""
-    lang_hint = "the customer chose Hindi, so answer in simple Hindi (Devanagari)." if lang == "hi" \
-        else "default to English."
+    lang_hint = ("ONLY in simple Hindi in Devanagari script, because the customer switched the site to Hindi, even "
+                 "if they type in English. Write rupee amounts and dates with digits.") if lang == "hi" \
+        else "in the language the customer writes in (English, Hindi or Hinglish)."
     system = SYSTEM.format(today=tools.today_ist().isoformat(), lang_hint=lang_hint)
     if user:   # signed-in customer: never ask again for what we already have
         system += (f"\nThe customer is signed in as {user['name']}, mobile {user['phone']}. Don't ask for their name "
@@ -124,21 +127,24 @@ def run_turn(history, message, api_key, lang="en", llm=groq_chat, user=None, on_
             "steps": steps, "cards": list(cards.values())[:4], "lead": lead, "quote": quote}
 
 
-ASKS_DATE = re.compile(r"\b(date|dates|when|which day|what day)\b|तारीख|दिनांक|कब", re.I)
+ASKS_DATE = re.compile(r"\b(date|dates|when|which day|what day)\b|तार[ीि]ख|दिनांक|तिथि|कब|किस दिन", re.I)
 ASKS_CONFIRM = re.compile(r"confirm|book|proceed|hold|go ahead|shall i|should i|would you like|पुष्टि|बुक", re.I)
 
 
-def ui_hints(reply, pending, cards, lead):
+def ui_hints(reply, pending, cards, lead, last_activity=None):
     """Buttons the website should show under this reply: a calendar when the agent asks for a date,
     Confirm / Change date when a bookable quote is waiting for a yes."""
     ui = {}
     if lead:
         return ui
-    ref = (pending or {}).get("activity_id") or (cards[0]["id"] if cards else None)
+    ref = (pending or {}).get("activity_id") or (cards[0]["id"] if cards else None) or last_activity
     a = tools.BY_ID.get(ref or "")
-    if a and "?" in reply and ASKS_DATE.search(reply):
-        ui["pick_date"] = {"activity_id": a["id"], "activity": a["name"], "months": a["months"],
-                           "season": tools.card(a)["season"], "today": tools.today_ist().isoformat()}
+    text = unicodedata.normalize("NFD", reply)          # so Hindi letters with a dot (ख़) still match
+    if ("?" in reply or "।" in reply) and ASKS_DATE.search(text):
+        ui["pick_date"] = ({"activity_id": a["id"], "activity": a["name"], "months": a["months"],
+                            "season": tools.card(a)["season"]} if a else
+                           {"activity_id": "", "activity": "your trip", "months": list(range(1, 13)), "season": "all year"})
+        ui["pick_date"]["today"] = tools.today_ist().isoformat()
     if pending and pending.get("bookable") and ASKS_CONFIRM.search(reply):
         ui["confirm"] = {"activity_id": pending["activity_id"], "activity": pending["activity"],
                          "people": pending["people"], "travel_date": pending["travel_date"],
