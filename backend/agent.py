@@ -33,11 +33,11 @@ How you work:
   customer gives a day and month without a year, use the next time that date comes. To get a date, ask
   "Which date would you like?" (the website shows a calendar).
 - Check season_status and in_season in the quote. Never say an activity is available now when its season is
-  closed; offer its next season instead. Never hold a date outside the season.
+  closed; offer its next season instead. Never book a date outside the season.
 - Read the quote back once (activity, date, people, total) and ask them to confirm; the website shows a
   Confirm button. When they confirm, call create_lead straight away. Don't ask them to confirm twice.
-- create_lead only HOLDS the slot for 24 hours. Never say the booking is confirmed. Say it is on hold and
-  they can pay the advance with the Pay button to confirm it.
+- create_lead sends a booking REQUEST. Never say the booking is confirmed: say the request is received and
+  the team will call them to confirm it and share payment details.
 - Keep replies short and easy to speak aloud: at most 70 words, no tables, no markdown symbols.
 - Never say "let me check" or "let me fetch": call the tool now, in this same turn, and give the answer.
   When the customer names an activity, people and a date, search AND quote before you reply.
@@ -48,7 +48,7 @@ Catalogue (id | name | place | price | nearest city):
 {INDEX}"""
 
 LABELS = {"search_activities": "Searched the catalogue", "make_quote": "Built a quote",
-          "create_lead": "Held the slot"}
+          "create_lead": "Sent the booking request"}
 
 
 def groq_chat(messages, api_key, use_tools=True):
@@ -73,7 +73,7 @@ def describe(name, args, result):
     if name == "make_quote":
         return f"{result['activity']} x {result['people']} = Rs {result['total']:,}"
     if name == "create_lead":
-        return f"Lead #{result['lead_id']} on hold till {result['hold_until']}, {result['temperature']} lead"
+        return f"Request #{result['lead_id']} saved, {result['temperature']} lead ({result['reason']})"
     return ""
 
 

@@ -44,14 +44,10 @@ def test_callback_list_needs_consent_and_skips_bookings():
     agent_tools_args = {"activity_id": "PRG-BIR", "people": 2,
                         "travel_date": tools.next_date_in_season(tools.BY_ID["PRG-BIR"], 40).isoformat()}
     accounts.log_tool(uid, "make_quote", agent_tools_args, tools.make_quote(**agent_tools_args))
-    hold = tools.create_lead("Booked Bina", "9000000003", "RAF-RSK", "", 2, require_date=False)
+    tools.create_lead("Booked Bina", "9000000003", "RAF-RSK", "", 2, require_date=False)
     out = accounts.callback_list()
     names = [r["name"] for r in out["rows"]]
-    assert "Kiran Quote" in names and "No Consent" not in names
-    assert out["rows"][0]["name"] == "Booked Bina" and out["rows"][0]["stage"] == "Held, not paid"
-    tools.mark_paid(hold["lead_id"], "demo_1")                                   # paid -> off the list
-    out = accounts.callback_list()
-    assert "Booked Bina" not in [r["name"] for r in out["rows"]]
+    assert "Kiran Quote" in names and "No Consent" not in names and "Booked Bina" not in names
     kiran = next(r for r in out["rows"] if r["name"] == "Kiran Quote")
     assert kiran["level"] == 1 and "xxxxxx" in kiran["phone"] and "Tandem paragliding" in kiran["opener"]
     assert accounts.callback_list(reveal=True)["rows"][0]["phone"].isdigit()
@@ -83,31 +79,6 @@ def test_agent_reports_tool_calls_and_knows_the_user():
                          user={"name": "Asha Rao", "phone": "9876543210"},
                          on_tool=lambda n, a, r: seen.append(n))
     assert seen == ["search_activities"] and "Asha Rao" in prompts[0] and out["reply"]
-
-
-def test_demo_payment_confirms_only_your_own_hold():
-    import payments
-    me = accounts.signup("Pay Er", "9000000010", "pass123")
-    other = accounts.signup("Not Me", "9000000011", "pass123")
-    d = tools.next_date_in_season(tools.BY_ID["RAF-RSK"], 15).isoformat()
-    lead = tools.create_lead("Pay Er", "9000000010", "RAF-RSK", d, 2)
-    user = accounts.user_from_token(me["token"])
-    start = payments.start(lead["lead_id"], user)
-    assert start["mode"] == "demo" and start["amount"] == lead["advance"]
-    try:
-        payments.start(lead["lead_id"], accounts.user_from_token(other["token"]))
-        assert False, "someone else's booking must not be payable"
-    except payments.PayError:
-        pass
-    assert payments.confirm(lead["lead_id"], user)["status"] == "confirmed"
-
-
-def test_razorpay_signature_check():
-    import hashlib, hmac
-    import payments
-    sig = hmac.new(b"s3cret", b"order_1|pay_1", hashlib.sha256).hexdigest()
-    assert payments.signature_ok("order_1", "pay_1", sig, secret="s3cret")
-    assert not payments.signature_ok("order_1", "pay_2", sig, secret="s3cret")
 
 
 def test_ui_hints_calendar_and_confirm():

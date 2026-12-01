@@ -4,8 +4,8 @@ Plain Python, no AI here. The model only decides WHICH tool to call and with wha
 these functions do the work, so prices and leads can never be made up by the model.
 """
 import json
-import re
 import sqlite3
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -140,26 +140,18 @@ def make_quote(activity_id, people=1, travel_date=""):
             "total": subtotal - discount, "travel_date": d.isoformat() if d else "",
             "in_season": in_season, "bookable": bool(d and in_season),
             "season": card(a)["season"], "season_status": season_status(a, today),
-            "advance": advance_for(subtotal - discount), "min_age": a["min_age"], "note": note}
+            "min_age": a["min_age"], "note": note}
 
 
-def advance_for(total):
-    """20% advance to confirm a slot, rounded to Rs 10, at least Rs 500 (or the full amount if smaller)."""
-    return min(total, max(500, round(total * 0.2 / 10) * 10))
-
-
-# ---------------- tool 3: save lead ----------------
 def _db():
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
     con.execute("""CREATE TABLE IF NOT EXISTS leads (
         id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, name TEXT, phone TEXT,
         activity_id TEXT, activity TEXT, travel_date TEXT, people INTEGER, total INTEGER,
-        temperature TEXT, reason TEXT, followups TEXT, whatsapp TEXT, source TEXT)""")
-    have = {r[1] for r in con.execute("PRAGMA table_info(leads)")}
-    for col in ("status TEXT", "advance INTEGER", "hold_until TEXT", "paid_at TEXT", "payment_id TEXT", "order_id TEXT"):
-        if col.split()[0] not in have:
-            con.execute(f"ALTER TABLE leads ADD COLUMN {col}")
+        temperature TEXT, reason TEXT, followups TEXT, whatsapp TEXT, source TEXT, status TEXT)""")
+    if "status" not in {r[1] for r in con.execute("PRAGMA table_info(leads)")}:
+        con.execute("ALTER TABLE leads ADD COLUMN status TEXT")
     return con
 
 
@@ -202,7 +194,7 @@ def followup_plan(temperature, travel_date, now=None):
 
 
 def create_lead(name, phone, activity_id, travel_date="", people=1, source="chat", require_date=True):
-    """Holds a slot for 24 hours. It is NOT a confirmed booking until the advance is paid."""
+    """Saves a booking request. The team calls the customer to confirm it and take payment."""
     a = BY_ID.get(str(activity_id).upper())
     if not a:
         return {"error": f"No activity with id {activity_id}."}
@@ -225,40 +217,24 @@ def create_lead(name, phone, activity_id, travel_date="", people=1, source="chat
     plan = followup_plan(temp, travel_date)
     first = str(name).strip().split()[0].title()
     when = f" on {d:%d %b %Y}" if d else ""
-    advance = advance_for(q["total"])
-    hold_until = (now_ist() + timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
-    wa = (f"Hi {first}, your slot for {a['name']} at {a['place']}{when} for {people} is on hold till {hold_until}. "
-          f"Total Rs {q['total']:,} (taxes extra). Pay Rs {advance:,} advance to confirm. - TrailMate")
+    wa = (f"Hi {first}, we've got your booking request for {a['name']} at {a['place']}{when} for {people}. "
+          f"Total Rs {q['total']:,} (taxes extra). We'll call you shortly to confirm it. - TrailMate")
     with _db() as con:
         cur = con.execute(
             "INSERT INTO leads (created_at,name,phone,activity_id,activity,travel_date,people,total,"
-            "temperature,reason,followups,whatsapp,source,status,advance,hold_until) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "temperature,reason,followups,whatsapp,source,status) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (now_ist().strftime("%Y-%m-%d %H:%M"), str(name).strip(), p, a["id"], a["name"],
              d.isoformat() if d else "", people, q["total"], temp, reason, json.dumps(plan), wa, source,
-             "on_hold", advance, hold_until))
+             "requested"))
         lead_id = cur.lastrowid
-    return {"lead_id": lead_id, "status": "on_hold", "temperature": temp, "reason": reason, "total": q["total"],
-            "advance": advance, "hold_until": hold_until, "travel_date": d.isoformat() if d else "",
+    return {"lead_id": lead_id, "status": "requested", "temperature": temp, "reason": reason, "total": q["total"],
+            "travel_date": d.isoformat() if d else "",
             "activity": a["name"], "followups": plan, "whatsapp_draft": wa,
-            "say_to_customer": f"The slot is on hold till {hold_until}. It is confirmed only after the "
-                               f"Rs {advance:,} advance is paid with the Pay button. Do not call it confirmed."}
+            "say_to_customer": f"Booking request received. The team will call by {plan[0]['due']} to confirm "
+                               f"it and share payment details. Do not call it confirmed."}
 
 
-def get_lead(lead_id):
-    with _db() as con:
-        r = con.execute("SELECT * FROM leads WHERE id=?", (lead_id,)).fetchone()
-    return dict(r) if r else None
-
-
-def mark_paid(lead_id, payment_id, order_id=None):
-    with _db() as con:
-        con.execute("UPDATE leads SET status='confirmed', paid_at=?, payment_id=?, order_id=COALESCE(?, order_id) "
-                    "WHERE id=?", (now_ist().strftime("%Y-%m-%d %H:%M"), payment_id, order_id, lead_id))
-    return get_lead(lead_id)
-
-
-# ---------------- ops desk (dashboard + daily report) ----------------
 def mask(phone):
     return phone[:2] + "xxxxxx" + phone[-2:] if phone else ""
 
@@ -271,8 +247,6 @@ def ops_summary():
         r["followups"] = json.loads(r["followups"] or "[]")
     by = {t: [r for r in rows if r["temperature"] == t] for t in ("hot", "warm", "cold")}
     pipeline = sum(r["total"] or 0 for r in rows if r["temperature"] != "cold")
-    paid = [r for r in rows if r.get("status") == "confirmed"]
-    collected = sum(r["advance"] or 0 for r in paid)
     top = {}
     for r in rows:
         top[r["activity"]] = top.get(r["activity"], 0) + 1
@@ -280,12 +254,12 @@ def ops_summary():
     due = sorted(({"lead_id": r["id"], "name": r["name"], **f} for r in rows for f in r["followups"]),
                  key=lambda f: f["due"])[:10]
     report = (f"{len(rows)} leads so far: {len(by['hot'])} hot, {len(by['warm'])} warm, {len(by['cold'])} cold. "
-              f"{len(paid)} paid, Rs {collected:,} advance collected. "
+
               f"Pipeline worth Rs {pipeline:,} (hot and warm). "
               + (f"Most asked: {', '.join(f'{n} ({c})' for n, c in top_list)}. " if top_list else "")
               + (f"Call {by['hot'][0]['name']} first." if by["hot"] else "No hot leads yet."))
     return {"metrics": {"leads": len(rows), "hot": len(by["hot"]), "warm": len(by["warm"]),
-                        "cold": len(by["cold"]), "pipeline": pipeline, "paid": len(paid), "collected": collected},
+                        "cold": len(by["cold"]), "pipeline": pipeline},
             "leads": rows, "followups": due, "report": report}
 
 
@@ -321,8 +295,8 @@ TOOLS_SPEC = [
             "travel_date": {"type": "string", "description": "YYYY-MM-DD, must be after today"}}}}},
     {"type": "function", "function": {
         "name": "create_lead",
-        "description": "Hold a slot for 24 hours after the customer confirmed activity, future in-season date "
-                       "and people. Not a confirmed booking: they pay the advance with the Pay button.",
+        "description": "Send a booking request after the customer confirmed activity, a future in-season date "
+                       "and people. The team then calls to confirm it and take payment.",
         "parameters": {"type": "object", "required": ["name", "phone", "activity_id"], "properties": {
             "name": {"type": "string"}, "phone": {"type": "string"}, "activity_id": {"type": "string"},
             "travel_date": {"type": "string", "description": "YYYY-MM-DD"}, "people": {"type": "integer"}}}}},

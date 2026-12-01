@@ -36,11 +36,10 @@ bad = tools.create_lead("Riya", "123", "PRG-BIR")
 assert "error" in bad
 lead = tools.create_lead("Riya Shah", "9876543210", open_now["id"], soon, 2)
 assert lead["temperature"] == "hot" and lead["total"] == open_now["price"] * 2 and "Riya" in lead["whatsapp_draft"]
-assert lead["status"] == "on_hold" and lead["advance"] >= 500 and "on hold" in lead["whatsapp_draft"]
+assert lead["status"] == "requested" and "call you" in lead["whatsapp_draft"]
 closed = next(a for a in tools.ACTIVITIES if soon_d.month not in a["months"])
 assert "doesn't run" in tools.create_lead("Riya Shah", "9876543210", closed["id"], soon, 2)["error"]
 assert "date" in tools.create_lead("Riya Shah", "9876543210", open_now["id"], "", 2)["error"]
-assert tools.mark_paid(lead["lead_id"], "demo_x")["status"] == "confirmed"
 ops = tools.ops_summary()
 assert ops["metrics"]["hot"] == 1 and ops["leads"][0]["phone"] == "98xxxxxx10"
 

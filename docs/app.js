@@ -154,9 +154,8 @@
       }
       if (j.lead) {
         const L = j.lead;
-        extra += `<div class="leadcard"><b>Slot on hold</b>, booking #${L.lead_id}: ${esc(L.activity)}${L.travel_date ? " on " + esc(niceDate(L.travel_date)) : ""}.
-          Total ${rupees(L.total)}. Pay ${rupees(L.advance)} advance by ${esc(L.hold_until)} to confirm; the rest is paid at the spot.
-          <button type="button" class="btn primary pay" data-lead="${L.lead_id}"><span>Pay ${rupees(L.advance)} advance</span></button></div>`;
+        extra += `<div class="leadcard"><b>Booking request #${L.lead_id} sent</b>: ${esc(L.activity)}${L.travel_date ? " on " + esc(niceDate(L.travel_date)) : ""}, total ${rupees(L.total)}.
+          Our team will call you by ${esc(L.followups[0].due)} to confirm it and share payment details.</div>`;
       }
       const li = add(j.reply, "bot", extra);
       if (j.ui?.pick_date) li.appendChild(calendar(j.ui.pick_date));
@@ -186,7 +185,7 @@
     if (hello && $("#log").children.length === 1) hello.textContent = HELLO[lang];
   }));
 
-  // ---------- calendar, confirm buttons and the advance payment ----------
+  // ---------- calendar and confirm buttons ----------
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const niceDate = s => { const d = new Date(s + "T00:00:00"); return isNaN(d) ? s : d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }); };
@@ -228,62 +227,19 @@
   function confirmRow(c) {
     const row = document.createElement("div");
     row.className = "actions";
-    row.innerHTML = `<button type="button" class="btn primary" data-act="yes"><span>Confirm and hold · ${rupees(c.total)}</span></button>
+    row.innerHTML = `<button type="button" class="btn primary" data-act="yes"><span>Confirm booking · ${rupees(c.total)}</span></button>
       <button type="button" class="btn ghost" data-act="date"><span>Change date</span></button>
       <button type="button" class="btn ghost" data-act="no"><span>Not now</span></button>`;
     row.addEventListener("click", e => {
       const b = e.target.closest("button");
       if (!b) return;
       row.querySelectorAll("button").forEach(x => x.disabled = true);
-      if (b.dataset.act === "yes") ask(`Yes, confirm ${c.activity} for ${c.people} on ${niceDate(c.travel_date)} (${c.travel_date}). Hold it.`);
+      if (b.dataset.act === "yes") ask(`Yes, confirm ${c.activity} for ${c.people} on ${niceDate(c.travel_date)} (${c.travel_date}). Book it.`);
       else if (b.dataset.act === "no") ask("Not now, thanks.");
       else row.after(calendar({ activity: c.activity, months: c.months }));
     });
     return row;
   }
-  const payDlg = $("#pay");
-  let paying = null;
-  $("#log").addEventListener("click", e => { const b = e.target.closest(".pay"); if (b && !b.disabled) startPay(Number(b.dataset.lead), b); });
-  async function startPay(leadId, btn) {
-    btn.disabled = true;
-    try {
-      const s = await api("/api/pay/start", { method: "POST", body: JSON.stringify({ lead_id: leadId, session_id: sessionId }) });
-      if (s.mode === "razorpay") {
-        await loadScript("https://checkout.razorpay.com/v1/checkout.js");
-        new window.Razorpay({ key: s.key_id, order_id: s.order_id, amount: s.amount * 100, currency: s.currency, name: "TrailMate",
-          description: `Advance for ${s.activity}`, prefill: s.prefill, theme: { color: "#ff8a4c" },
-          handler: r => finishPay(leadId, btn, r), modal: { ondismiss: () => { btn.disabled = false; } } }).open();
-      } else {
-        paying = { leadId, btn };
-        $("#pay-rows").innerHTML = [["Activity", s.activity], ["Date", niceDate(s.travel_date)], ["People", s.people],
-          ["Total", rupees(s.total)], ["Pay now (advance)", rupees(s.amount)], ["Pay at the spot", rupees(s.total - s.amount)]]
-          .map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("");
-        $("#pay-go span").textContent = `Pay ${rupees(s.amount)} (demo)`;
-        payDlg.querySelector(".err").textContent = "";
-        payDlg.showModal();
-      }
-    } catch (x) { add(x.message, "bot err"); btn.disabled = false; }
-  }
-  $("#pay-go").addEventListener("click", async e => {
-    if (!paying) return;
-    e.currentTarget.disabled = true;
-    try { await finishPay(paying.leadId, paying.btn, {}); payDlg.close(); }
-    catch (x) { payDlg.querySelector(".err").textContent = x.message; }
-    finally { e.currentTarget.disabled = false; }
-  });
-  payDlg.addEventListener("close", () => { if (paying && !paying.btn.classList.contains("done")) paying.btn.disabled = false; paying = null; });
-  async function finishPay(leadId, btn, r) {
-    const out = await api("/api/pay/confirm", { method: "POST", body: JSON.stringify({ lead_id: leadId, session_id: sessionId, ...r }) });
-    btn.classList.add("done");
-    btn.closest(".leadcard").classList.add("paid");
-    btn.outerHTML = `<span class="paid-badge">Paid ${rupees(out.paid)} · booking confirmed</span>`;
-    add(out.message + (out.demo ? " (Demo payment: no real money moved.)" : ""), "bot");
-  }
-  const loadScript = src => new Promise((ok, fail) => {
-    if (document.querySelector(`script[src="${src}"]`)) return ok();
-    const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => fail(new Error("Couldn't load the payment window. Check your connection."));
-    document.head.appendChild(s);
-  });
 
   // ---------- voice: browser speech-to-text and text-to-speech ----------
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;

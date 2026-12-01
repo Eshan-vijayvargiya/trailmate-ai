@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles.css?v=7">
 <script src="config.js?v=5"></script>
 </head>
 <body>
@@ -59,7 +59,7 @@
       const m = d.metrics;
       document.getElementById("metrics").innerHTML = [
         ["Leads", m.leads, ""], ["Hot", m.hot, "hot"], ["Warm", m.warm, "warm"], ["Cold", m.cold, "cold"],
-        ["Pipeline (hot + warm)", rupees(m.pipeline), ""], ["Paid bookings", m.paid ?? 0, ""], ["Advance collected", rupees(m.collected), ""]].map(([k, v, c]) =>
+        ["Pipeline (hot + warm)", rupees(m.pipeline), ""]].map(([k, v, c]) =>
         `<div class="metric ${c}"><span>${k}</span><b>${v}</b></div>`).join("");
       document.getElementById("report").textContent = d.report;
       for (const t of ["hot", "warm", "cold"]) {
@@ -68,7 +68,6 @@
           <strong>${esc(l.name)}</strong> <span>#${l.id}</span>
           <p>${esc(l.activity)}, ${l.people} ${l.people > 1 ? "people" : "person"}${l.travel_date ? ", " + esc(l.travel_date) : ""}</p>
           <p>${rupees(l.total)}, ${esc(l.phone)}, ${esc(l.reason)}</p>
-          <p class="pay-state ${l.status === "confirmed" ? "ok" : ""}">${l.status === "confirmed" ? `Paid ${rupees(l.advance)} advance on ${esc(l.paid_at)}` : l.advance ? `On hold till ${esc(l.hold_until)}, ${rupees(l.advance)} advance not paid` : "Enquiry, no date yet"}</p>
           <details><summary>WhatsApp draft</summary><p>${esc(l.whatsapp)}</p></details></article>`).join("")
           : `<p class="lede">No ${t} leads yet.</p>`;
       }

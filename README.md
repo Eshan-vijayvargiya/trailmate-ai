@@ -19,7 +19,7 @@ so prices and bookings can never be made up.
 | **Agent steps** | Every tool the agent used, live | Each tool call is logged and returned to the website |
 | **Accounts** | Sign up or log in before chatting; the agent already knows your name and number | Salted PBKDF2 password hashes, random login tokens stored hashed, 5-tries lockout |
 | **Dates and seasons** | A calendar in the chat; past dates and off-season dates are refused | Checked in `tools.py`, not left to the model; the calendar greys out off-season months |
-| **Hold, then pay** | The agent holds a slot for 24 hours; paying a 20% advance confirms it | Razorpay order + server-side signature check when test keys are set; a labelled demo payment otherwise |
+| **Booking request** | Confirm with one tap; the agent sends the request and the team calls to confirm and take payment | The agent may never call a request "confirmed" |
 | **Call-back list** | Customers who agreed to calls and searched or got a quote but didn't book, with an opening line for each call | Every tool call is logged per customer; ranked quoted > searched > signed up only; full numbers and CSV only with the ops key |
 | **Automation** | Lead scored hot/warm/cold, WhatsApp draft, follow-up plan, daily report | Rules in `tools.py`, results on the **ops desk** |
 
@@ -70,14 +70,16 @@ lead scoring, and the agent loop with a fake model (tool calls, booking, bad arg
 
 ## Deploy (free)
 
-1. **Backend on Render:** New → Blueprint → this repo (uses `render.yaml`), then add `GROQ_API_KEY` and `OPS_KEY` (any long password for the ops desk) in Environment. Optional: `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` from Razorpay **test mode** to use real checkout.
+1. **Backend on Render:** New → Blueprint → this repo (uses `render.yaml`), then add `GROQ_API_KEY` and `OPS_KEY` (any long password for the ops desk) in Environment.
 2. **Website on GitHub Pages:** Settings → Pages → Deploy from branch → `main`, folder `/docs`.
 3. If Render gives a different address than `https://trailmate-api-rxr4.onrender.com`, put it in `docs/config.js`.
 
 ## Limits and next steps
 
 - The catalogue is a **sample** of 32 real Indian adventures with indicative prices, not live inventory.
-- Leads and accounts are stored in SQLite on the free server, which can be wiped when it restarts or redeploys. Next: a free Postgres database.
+- Leads and accounts are stored in SQLite on the free server, which can be wiped when it restarts or redeploys. Next: a managed Postgres database.
+- Payment is taken by the team on the confirmation call. Next: an online advance payment (e.g. Razorpay) to confirm instantly.
+- The free server sleeps after 15 idle minutes, so the first reply can take up to a minute.
 - Calls only go to customers who ticked the consent box, and anyone can turn it off or delete all their data from their account. A real launch would also check numbers against India's Do Not Disturb (NCPR) registry and add OTP verification of the phone number.
 - Voice works in Chrome and Edge. Next: real phone calls with Twilio and WhatsApp sending via the WhatsApp Business API.
 
@@ -86,7 +88,6 @@ lead scoring, and the agent loop with a fake model (tool calls, booking, bad arg
 ```
 backend/main.py      FastAPI: /api/chat, /api/activities, /api/ops, /api/health, /api/auth/*, /api/me, /api/callbacks
 backend/accounts.py  sign-up/log-in, consent, delete-my-data, per-customer activity, call-back list
-backend/payments.py  advance payment: Razorpay order + signature check, or demo mode
 backend/agent.py     the tool-calling loop and the system prompt
 backend/tools.py     search, quote, lead saving, scoring, follow-ups, ops report
 backend/data/        activities.json (sample catalogue)

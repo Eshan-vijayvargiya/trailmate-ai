@@ -370,13 +370,3 @@ footer p { margin: 4px 0; max-width: 80ch; }
 .cal-note { margin: 8px 0 0; font-size: 12.5px; color: var(--snow-dim); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .actions .btn { padding: 10px 14px; font-size: 13.5px; border-radius: 12px; }
-.leadcard .btn.pay { display: flex; width: 100%; margin-top: 10px; padding: 11px; font-size: 14px; }
-.paid-badge { display: block; margin-top: 10px; padding: 9px 12px; border-radius: 10px; font-weight: 700; color: #04221d; background: var(--glacier); text-align: center; }
-.leadcard.paid { border-color: var(--glacier); }
-.pay-rows { margin: 0 0 14px; display: grid; gap: 2px; }
-.pay-rows div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--snow-faint); font-size: 14.5px; }
-.pay-rows dt { color: var(--snow-dim); } .pay-rows dd { margin: 0; font-weight: 600; text-align: right; }
-.pay-rows div:nth-last-child(2) dd { color: var(--saffron); font-size: 17px; }
-.demo-note { font-size: 12.5px; color: var(--snow-dim); padding: 10px 12px; border-radius: 10px; background: rgba(255, 181, 71, .08); box-shadow: inset 0 0 0 1px rgba(255, 181, 71, .3); }
-.pay-state { font-size: 13px; font-weight: 600; color: var(--warm) !important; }
-.pay-state.ok { color: var(--glacier) !important; }
