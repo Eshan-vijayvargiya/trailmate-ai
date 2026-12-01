@@ -156,7 +156,8 @@ a { color: var(--saffron); }
 
 .log { list-style: none; margin: 0; padding: 16px 4px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; scrollbar-color: var(--snow-faint) transparent; }
 .msg { max-width: 88%; padding: 11px 15px; border-radius: 18px; font-size: 15px; line-height: 1.5; animation: pop .45s var(--ease) both; overflow-wrap: anywhere; }
-.msg.bot { align-self: flex-start; background: rgba(255, 255, 255, .08); border: 1px solid var(--snow-faint); border-bottom-left-radius: 6px; }
+.msg.bot { white-space: pre-line; align-self: flex-start; background: rgba(255, 255, 255, .08); border: 1px solid var(--snow-faint); border-bottom-left-radius: 6px; }
+.msg.bot > * { white-space: normal; }                /* cards and calendar keep normal spacing */
 .msg.me { align-self: flex-end; color: #2a1204; font-weight: 600; background: var(--sunrise); border-bottom-right-radius: 6px; box-shadow: 0 10px 24px -12px rgba(255, 107, 74, .8); }
 .msg.typing { color: var(--snow-dim); }
 .msg.typing::after { content: ""; display: inline-block; width: 22px; height: 6px; margin-left: 8px; vertical-align: middle; background: radial-gradient(circle, var(--saffron) 2.5px, transparent 3px) 0 50% / 8px 6px repeat-x; animation: dots 1s steps(3) infinite; clip-path: inset(0 100% 0 0); }

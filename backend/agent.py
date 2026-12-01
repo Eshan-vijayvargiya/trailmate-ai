@@ -107,6 +107,14 @@ def groq_chat(messages, api_key, use_tools=True):
     raise Busy(max(5, math.ceil(soonest or 20)))
 
 
+def plain_text(text):
+    """The chat shows plain text and can read it aloud, so drop markdown the model sometimes adds."""
+    text = re.sub(r"(\*\*|__)(.+?)\1", r"\2", text or "")             # **bold** / __bold__
+    text = re.sub(r"(?m)^\s*[*-]\s+", "• ", text)                     # * item / - item -> • item
+    text = re.sub(r"(?m)^#+\s*", "", text).replace("*", "")           # headings, stray stars
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
 COMPACT = ("id", "name", "place", "price", "season", "duration", "min_age")
 
 
@@ -177,6 +185,7 @@ def run_turn(history, message, api_key, lang="en", llm=groq_chat, user=None, on_
     else:
         reply = llm(messages + [{"role": "user", "content": "Reply to the customer now in one short message."}],
                     api_key, False).get("content", "").strip()
+    reply = plain_text(reply)
     return {"reply": reply or "Sorry, I lost my trail there. Could you say that again?",
             "steps": steps, "cards": list(cards.values())[:4], "lead": lead, "quote": quote}
 

@@ -157,3 +157,10 @@ def test_prompt_and_tool_results_stay_small():
     agent.run_turn([], "show me everything", "k", llm=llm)
     sent = llm.seen[1]["messages"][-1]["content"]
     assert '"note"' not in sent and '"near"' not in sent and len(sent) < 1600
+
+
+def test_replies_come_back_without_markdown_symbols():                # TDD: seen live in a Hindi reply
+    raw = "आपके बजट में दो विकल्प हैं:\n\n\n1. **Scuba at Grande Island** – ₹3500\n* __Havelock__ dive – ₹4500\n- Ask me"
+    out = agent.run_turn([], "scuba", "k", llm=ScriptedLLM({"content": raw}))
+    assert "*" not in out["reply"] and "__" not in out["reply"] and "\n\n\n" not in out["reply"]
+    assert "Scuba at Grande Island" in out["reply"] and "• Havelock dive" in out["reply"] and "• Ask me" in out["reply"]
