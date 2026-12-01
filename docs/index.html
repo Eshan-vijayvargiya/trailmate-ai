@@ -5,34 +5,41 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TrailMate AI: plan an adventure by just saying it</title>
 <meta name="description" content="An AI booking agent for Indian adventure travel. Chat or talk, get real quotes, and the team follows up.">
+<meta name="theme-color" content="#0b0f2a">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 <script src="config.js"></script>
 </head>
 <body>
 <a class="skip" href="#console">Skip to the chat</a>
-<header class="bar">
-  <a class="mark" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 26 L12 9 L18 18 L22 12 L30 26 Z"/><circle cx="22" cy="7" r="2.6"/></svg>TrailMate</a>
-  <nav><a href="#adventures">Adventures</a><a href="ops.html">Ops desk</a></nav>
+<header class="bar glass">
+  <a class="mark" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="mk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="#ff6b4a"/></linearGradient></defs><path fill="url(#mk)" d="M2 26 L12 9 L18 18 L22 12 L30 26 Z"/><circle fill="#fff" cx="22" cy="7" r="2.6"/></svg>TrailMate</a>
+  <nav><a href="#adventures">Adventures</a><a href="#how">How it works</a><a href="ops.html">Ops desk</a></nav>
   <span id="status" class="status" role="status">Checking the agent</span>
 </header>
 
 <main>
 <section class="hero">
   <canvas id="terrain" aria-hidden="true"></canvas>
+  <div class="hero-fade" aria-hidden="true"></div>
+
   <div class="hero-copy">
+    <p class="kicker"><span class="dot"></span>AI booking agent for Indian adventures</p>
     <h1>Say where you want to go. TrailMate does the rest.</h1>
     <p class="lede">Ask for rafting under ₹2,000 near Delhi, or a snow trek in March for four. The agent searches 32 adventures, builds a real quote and saves your booking, by chat or by voice.</p>
-    <p class="trailnote">Each step it takes lights up the trail on the mountain.</p>
+    <div class="cta">
+      <a class="btn primary" href="#console"><span>Plan my trip</span></a>
+      <a class="btn ghost" href="#adventures"><span>Browse adventures</span></a>
+    </div>
   </div>
 
-  <section id="console" class="console" aria-label="Chat with TrailMate">
+  <section id="console" class="console glass" aria-label="Chat with TrailMate">
     <div class="console-top">
-      <strong>TrailMate agent</strong>
+      <div class="who"><span class="avatar" aria-hidden="true"></span><div><strong>TrailMate agent</strong><small>Search, quote and book</small></div></div>
       <div class="lang" role="group" aria-label="Language">
-        <button type="button" data-lang="en" aria-pressed="true">English</button>
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
         <button type="button" data-lang="hi" aria-pressed="false">हिंदी</button>
       </div>
     </div>
@@ -48,14 +55,14 @@
       <label class="sr" for="q">Your message</label>
       <input id="q" autocomplete="off" placeholder="Rafting near Delhi for 3 next Saturday" maxlength="800">
       <button type="button" id="mic" class="mic" aria-label="Speak your message" title="Speak"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-      <button type="submit" class="send">Send</button>
+      <button type="submit" class="send btn primary"><span>Send</span></button>
     </form>
-    <label class="speak"><input type="checkbox" id="speak"> Read replies aloud</label>
+    <label class="speak"><input type="checkbox" id="speak"><span class="switch" aria-hidden="true"></span> Read replies aloud</label>
   </section>
 
-  <aside class="steps" aria-label="What the agent did">
+  <aside class="steps glass" aria-label="What the agent did">
     <h2>Agent steps</h2>
-    <ol id="steps"><li class="empty">Steps appear here: search, quote, save booking.</li></ol>
+    <ol id="steps"><li class="empty">Each tool the agent uses shows up here and lights the trail on the mountain.</li></ol>
   </aside>
 </section>
 
@@ -64,16 +71,16 @@
     <h2>32 adventures the agent can book</h2>
     <p>A sample catalogue with indicative prices. Filter it, or ask the agent in plain words.</p>
   </div>
-  <div class="filters" id="filters" role="group" aria-label="Filter by type"></div>
+  <div class="filters glass" id="filters" role="group" aria-label="Filter by type"></div>
   <ul class="grid" id="grid"></ul>
 </section>
 
-<section class="how">
-  <h2>How a booking happens</h2>
+<section id="how" class="how">
+  <div class="sec-head"><h2>How a booking happens</h2></div>
   <ol>
-    <li><h3>You ask</h3><p>Type or speak in English or Hindi. The agent asks only what it needs: date, people, name, phone.</p></li>
-    <li><h3>It acts</h3><p>It calls real tools, not guesses: catalogue search, a quote with group discount and season check, then a saved lead.</p></li>
-    <li><h3>The team follows up</h3><p>Each lead is marked hot, warm or cold, gets a WhatsApp draft and a follow-up plan, and appears on the <a href="ops.html">ops desk</a>.</p></li>
+    <li class="glass"><h3>You ask</h3><p>Type or speak in English or Hindi. The agent asks only what it needs: date, people, name, phone.</p></li>
+    <li class="glass"><h3>It acts</h3><p>It calls real tools, not guesses: catalogue search, a quote with group discount and season check, then a saved lead.</p></li>
+    <li class="glass"><h3>The team follows up</h3><p>Each lead is marked hot, warm or cold, gets a WhatsApp draft and a follow-up plan, and appears on the <a href="ops.html">ops desk</a>.</p></li>
   </ol>
 </section>
 </main>
@@ -83,7 +90,7 @@
   <p>Built with FastAPI, Groq (gpt-oss-20b with tool calling), Three.js and the browser's Web Speech API.</p>
 </footer>
 
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module" src="terrain.js"></script>
 <script src="app.js"></script>
 </body>

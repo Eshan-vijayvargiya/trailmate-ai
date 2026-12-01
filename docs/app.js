@@ -125,23 +125,58 @@
     speechSynthesis.speak(u);
   }
 
-  // ---------- catalogue ----------
-  const contour = seed => {
-    let paths = "";
-    for (let i = 0; i < 6; i++) {
-      const r = 18 + i * 13, wob = (seed * (i + 3)) % 9;
-      paths += `<ellipse cx="${100 + wob}" cy="${70 - wob / 2}" rx="${r * 1.3}" ry="${r}" fill="none" stroke="${i ? "#2c4763" : "#f3a33b"}" stroke-width="${i ? 1.2 : 2}"/>`;
+  // ---------- catalogue: 3D tilt cards with a mountain-ridge illustration per card ----------
+  const HUES = ["#5ee6d0", "#7aa2ff", "#ffb547", "#ff6b4a", "#c58bff", "#8ee07a", "#ff8fb1", "#4cc9f0"];
+  let cats = [];
+  const hueOf = c => HUES[Math.max(0, cats.indexOf(c)) % HUES.length];
+  const ridge = (seed, base, amp, n) => {
+    let d = `M0 128 L0 ${base}`;
+    for (let i = 0; i <= n; i++) {
+      const y = base - amp * Math.abs(Math.sin(seed * 1.7 + i * 1.3) + 0.5 * Math.sin(seed * 0.9 + i * 2.7));
+      d += ` L${(i * 300 / n).toFixed(1)} ${y.toFixed(1)}`;
     }
-    return `<svg viewBox="0 0 200 150" aria-hidden="true">${paths}</svg>`;
+    return d + " L300 128 Z";
   };
+  const art = (i, seed, hue, a) => {
+    const p = window.PHOTOS?.[a.id];
+    if (p) return `<div class="art"><img loading="lazy" decoding="async" src="${window.photoUrl(p[0], 640)}" srcset="${window.photoUrl(p[0], 480)} 480w, ${window.photoUrl(p[0], 800)} 800w" sizes="(max-width: 640px) 100vw, 300px" alt="${esc(p[3])}">
+      <a class="credit" href="https://unsplash.com/photos/${p[2]}" target="_blank" rel="noopener">Photo: ${esc(p[1])}, Unsplash</a></div>`;
+    return svgArt(i, seed, hue);
+  };
+  const svgArt = (i, seed, hue) => `<div class="art"><svg viewBox="0 0 300 128" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs><linearGradient id="sky${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${hue}" stop-opacity=".38"/><stop offset="1" stop-color="#0b0f2a" stop-opacity="0"/></linearGradient>
+    <radialGradient id="sun${i}"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="${hue}"/><stop offset="1" stop-color="${hue}" stop-opacity="0"/></radialGradient></defs>
+    <rect width="300" height="128" fill="url(#sky${i})"/>
+    <circle cx="${200 + (seed % 70)}" cy="${34 + (seed % 18)}" r="34" fill="url(#sun${i})" opacity=".85"/>
+    <path d="${ridge(seed, 78, 40, 7)}" fill="${hue}" opacity=".28"/>
+    <path d="${ridge(seed + 3, 98, 34, 9)}" fill="#26215e" stroke="${hue}" stroke-opacity=".55" stroke-width="1.2"/>
+    <path d="${ridge(seed + 7, 120, 18, 12)}" fill="#0d1130"/></svg></div>`;
   function render(list) {
-    $("#grid").innerHTML = list.map((a, i) => `<li class="adv">${contour(i + a.price % 7)}
+    $("#grid").innerHTML = list.map((a, i) => `<li class="adv glass" style="--hue:${hueOf(a.category)};animation-delay:${Math.min(i, 12) * 45}ms">${art(i, i * 7 + a.price % 13, hueOf(a.category), a)}
       <span class="cat">${esc(a.category)}</span><h3>${esc(a.name)}</h3>
       <p class="place">${esc(a.place)}, ${esc(a.state)}</p>
       <dl><dt>Season</dt><dd>${esc(a.season)}</dd><dt>Duration</dt><dd>${esc(a.duration)}</dd>
       <dt>Level</dt><dd>${esc(a.difficulty)}${a.min_age ? `, age ${a.min_age}+` : ""}</dd></dl>
       <div class="price">${rupees(a.price)} <small>per person</small></div>
-      <button type="button" data-ask="Tell me about ${esc(a.name)} at ${esc(a.place)} and give me a quote for 2 people">Ask the agent</button></li>`).join("");
+      <button type="button" class="btn ghost" data-ask="Tell me about ${esc(a.name)} at ${esc(a.place)} and give me a quote for 2 people"><span>Ask the agent</span></button></li>`).join("");
+  }
+  // pointer tilt + glare (skipped on touch screens and for reduced motion)
+  const canTilt = matchMedia("(hover: hover) and (pointer: fine)").matches && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let tilted = null;
+  const untilt = c => { if (!c) return; c.classList.remove("tilting"); c.style.setProperty("--rx", "0deg"); c.style.setProperty("--ry", "0deg"); };
+  if (canTilt) {
+    $("#grid").addEventListener("pointermove", e => {
+      const c = e.target.closest(".adv");
+      if (c !== tilted) { untilt(tilted); tilted = c; }
+      if (!c) return;
+      const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      c.classList.add("tilting");
+      c.style.setProperty("--ry", ((x - 0.5) * 14).toFixed(2) + "deg");
+      c.style.setProperty("--rx", ((0.5 - y) * 12).toFixed(2) + "deg");
+      c.style.setProperty("--mx", (x * 100).toFixed(1) + "%");
+      c.style.setProperty("--my", (y * 100).toFixed(1) + "%");
+    });
+    $("#grid").addEventListener("pointerleave", () => { untilt(tilted); tilted = null; });
   }
   async function loadCatalogue() {
     try {
@@ -149,8 +184,8 @@
     } catch {
       catalogue = await (await fetch("activities.json")).json().catch(() => []);
     }
-    const cats = ["All", ...new Set(catalogue.map(a => a.category))];
-    $("#filters").innerHTML = cats.map((c, i) => `<button type="button" aria-pressed="${!i}">${esc(c)}</button>`).join("");
+    cats = [...new Set(catalogue.map(a => a.category))];
+    $("#filters").innerHTML = ["All", ...cats].map((c, i) => `<button type="button" aria-pressed="${!i}">${esc(c)}</button>`).join("");
     render(catalogue);
   }
   $("#filters").addEventListener("click", e => {
@@ -160,8 +195,16 @@
     render(c === "All" ? catalogue : catalogue.filter(a => a.category === c));
   });
   $("#grid").addEventListener("click", e => {
-    const q = e.target.dataset?.ask;
+    const q = e.target.closest("[data-ask]")?.dataset.ask;
     if (q) { document.getElementById("console").scrollIntoView({ behavior: "smooth" }); ask(q); }
+  });
+
+  // hero photo parallax: the mountain shifts a few pixels against the pointer for depth
+  const heroImg = $("#hero-img"), hero = document.querySelector(".hero");
+  if (heroImg && canTilt) hero.addEventListener("pointermove", e => {
+    const r = hero.getBoundingClientRect();
+    heroImg.style.setProperty("--px", ((0.5 - (e.clientX - r.left) / r.width) * 22).toFixed(1) + "px");
+    heroImg.style.setProperty("--py", ((0.5 - (e.clientY - r.top) / r.height) * 14).toFixed(1) + "px");
   });
 
   health();
