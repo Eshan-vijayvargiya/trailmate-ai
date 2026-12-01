@@ -94,3 +94,66 @@ def test_confirm_buttons_only_for_a_bookable_quote():
     assert "confirm" not in agent.ui_hints("Shall I book it for you?", no_date, [], None)
     assert agent.ui_hints("Shall I book it?", good, [], {"lead_id": 1}) == {}       # already booked
     assert agent.ui_hints("Have fun!", good, [], None) == {}                          # not asking anything
+
+
+# ---------- staying inside Groq's free limits (8,000 tokens a minute per model) ----------
+class FakeResponse:
+    def __init__(self, status, headers=None, message=None):
+        self.status_code, self.headers = status, headers or {}
+        self.text = '{"error": {"message": "Rate limit reached in organization org_123"}}'
+        self._message = message or {"content": "hello"}
+
+    def json(self):
+        return {"choices": [{"message": self._message}]}
+
+
+def fake_groq(monkeypatch, *responses):
+    sent, waits, queue = [], [], list(responses)
+
+    def post(url, headers=None, json=None, timeout=None):
+        sent.append(json["model"])
+        return queue.pop(0)
+
+    monkeypatch.setattr(agent.requests, "post", post)
+    monkeypatch.setattr(agent.time, "sleep", waits.append)
+    return sent, waits
+
+
+def test_rate_limit_waits_briefly_and_retries(monkeypatch):
+    sent, waits = fake_groq(monkeypatch, FakeResponse(429, {"retry-after": "2"}), FakeResponse(200))
+    assert agent.groq_chat([], "k")["content"] == "hello"
+    assert sent == [agent.MODELS[0]] * 2 and waits == [2.0]
+
+
+def test_rate_limit_switches_to_the_backup_model(monkeypatch):
+    sent, waits = fake_groq(monkeypatch, FakeResponse(429, {"x-ratelimit-reset-tokens": "1m3.5s"}), FakeResponse(200))
+    agent.groq_chat([], "k")
+    assert sent == agent.MODELS[:2] and waits == []
+
+
+def test_all_models_busy_gives_a_friendly_wait_time(monkeypatch):
+    busy = [FakeResponse(429, {"retry-after": "40"}) for _ in range(4)]
+    fake_groq(monkeypatch, *busy)
+    try:
+        agent.groq_chat([], "k")
+        assert False, "should report busy"
+    except agent.Busy as e:
+        assert e.wait == 40 and "40 seconds" in str(e) and "org_" not in str(e)
+
+
+def test_other_errors_do_not_leak_account_details(monkeypatch):
+    fake_groq(monkeypatch, FakeResponse(500))
+    try:
+        agent.groq_chat([], "k")
+        assert False
+    except RuntimeError as e:
+        assert "500" in str(e) and "org_" not in str(e)
+
+
+def test_prompt_and_tool_results_stay_small():
+    system = agent.SYSTEM.format(today="2026-12-01", lang_hint="x")
+    assert len(system) < 3000                                    # about 750 tokens
+    llm = ScriptedLLM({"content": "", "tool_calls": [call(1, "search_activities", {"limit": 8})]}, {"content": "ok"})
+    agent.run_turn([], "show me everything", "k", llm=llm)
+    sent = llm.seen[1]["messages"][-1]["content"]
+    assert '"note"' not in sent and '"near"' not in sent and len(sent) < 1600

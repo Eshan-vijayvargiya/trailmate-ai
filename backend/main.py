@@ -13,6 +13,7 @@ import os
 import time
 import uuid
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,7 +25,14 @@ import tools
 
 API_KEY = os.environ.get("GROQ_API_KEY", "")
 OPS_KEY = os.environ.get("OPS_KEY", "")
-app = FastAPI(title="TrailMate AI")
+@asynccontextmanager
+async def lifespan(app):
+    tools.seed_demo_leads()          # clearly-fake demo data so the ops desk isn't empty on a fresh server
+    accounts.seed_demo_users()
+    yield
+
+
+app = FastAPI(title="TrailMate AI", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("ALLOWED_ORIGINS", "*").split(","),
                    allow_methods=["GET", "POST", "DELETE"], allow_headers=["*"])
 SESSIONS: "OrderedDict[str, list]" = OrderedDict()   # session id -> chat history (kept in memory)
@@ -58,10 +66,6 @@ class ConsentIn(BaseModel):
 
 
 
-@app.on_event("startup")
-def startup():
-    tools.seed_demo_leads()
-    accounts.seed_demo_users()
 
 
 def bearer(authorization):
@@ -148,8 +152,10 @@ def chat(body: ChatIn, authorization: str | None = Header(None)):
     try:
         out = agent.run_turn(history, body.message.strip(), API_KEY, body.lang, user=user,
                              on_tool=lambda n, a, r: accounts.log_tool(user["id"], n, a, r))
-    except Exception as e:   # network or model error: tell the visitor plainly
-        raise HTTPException(502, f"The AI service didn't answer ({str(e)[:120]}). Try again.")
+    except agent.Busy as e:  # every model at its free-plan limit: say how long to wait
+        raise HTTPException(503, str(e))
+    except Exception:        # network or model error: tell the visitor plainly, no internal details
+        raise HTTPException(502, "The AI service didn't answer. Please try again in a moment.")
     if out.get("quote"):
         PENDING[key] = out["quote"]
     if out.get("lead"):

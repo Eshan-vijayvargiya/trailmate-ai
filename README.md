@@ -101,6 +101,7 @@ lead scoring, and the agent loop with a fake model (tool calls, booking, bad arg
 - Leads and accounts are stored in SQLite on the free server, which can be wiped when it restarts or redeploys. Next: a managed Postgres database.
 - Payment is taken by the team on the confirmation call. Next: an online advance payment (e.g. Razorpay) to confirm instantly.
 - The free server sleeps after 15 idle minutes, so the first reply can take up to a minute.
+- Groq's free plan allows 8,000 tokens a minute per model. The agent keeps each request small (short catalogue in the prompt, trimmed tool results), waits out short limits, falls back to `gpt-oss-120b`, and otherwise tells the visitor how many seconds to wait.
 - Calls only go to customers who ticked the consent box, and anyone can turn it off or delete all their data from their account. A real launch would also check numbers against India's Do Not Disturb (NCPR) registry and add OTP verification of the phone number.
 - Voice works in Chrome and Edge. Next: real phone calls with Twilio and WhatsApp sending via the WhatsApp Business API.
 

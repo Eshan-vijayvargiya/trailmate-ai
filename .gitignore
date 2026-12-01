@@ -4,3 +4,4 @@ __pycache__/
 backend/data/leads.db
 tests/test_leads.db
 .venv/
+.pytest_cache/

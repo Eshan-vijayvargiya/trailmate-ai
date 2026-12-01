@@ -23,7 +23,7 @@ def api(monkeypatch):
     main = importlib.reload(main)                       # pick up the keys above
     llm = ScriptedLLM()
     monkeypatch.setattr(main.agent, "run_turn", functools.partial(REAL_RUN_TURN, llm=llm))
-    with TestClient(main.app) as client:                # runs startup: demo leads and customers
+    with TestClient(main.app) as client:                # runs the lifespan: demo leads and customers
         yield client, llm
 
 
@@ -119,7 +119,20 @@ def test_model_failure_is_reported_plainly(api, monkeypatch):
     import main
     monkeypatch.setattr(main.agent, "run_turn", broken)
     r = client.post("/api/chat", json={"message": "hi"}, headers=auth)
-    assert r.status_code == 502 and "didn't answer" in r.json()["detail"]
+    assert r.status_code == 502 and "didn't answer" in r.json()["detail"] and "Groq" not in r.json()["detail"]
+
+
+def test_busy_ai_tells_the_visitor_how_long_to_wait(api, monkeypatch):
+    client, _ = api
+    auth = signup(client)
+
+    def busy(*a, **k):
+        raise agent.Busy(30)
+
+    import main
+    monkeypatch.setattr(main.agent, "run_turn", busy)
+    r = client.post("/api/chat", json={"message": "hi"}, headers=auth)
+    assert r.status_code == 503 and "30 seconds" in r.json()["detail"]
 
 
 def test_no_groq_key_means_503(monkeypatch):
