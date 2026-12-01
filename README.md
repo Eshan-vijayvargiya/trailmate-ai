@@ -55,6 +55,27 @@ the Himalayas settles in on load and shifts slightly with the pointer; adventure
 Colours follow the 60-30-10 rule: night navy, glass and snow white, and a sunrise saffron-to-ember gradient only on
 things you can click, with red, saffron and blue for hot, warm and cold. Type: Unbounded for headings, Manrope for text.
 
+## Tests
+
+Written test-first for the date, phone, number and follow-up rules. All AI calls are replaced by a scripted
+stand-in, so the suite is offline, fast and repeatable.
+
+| Layer | File | What it checks |
+|---|---|---|
+| Unit | `tests/test_tools.py` | search filters, quotes and group discount, past and off-season dates, phone formats, lead scoring, follow-up times |
+| Unit | `tests/test_agent.py` | the tool-calling loop: results fed back, bad tool arguments, round limit, prompt contents, calendar and confirm buttons |
+| Unit | `tests/test_accounts.py` | sign-up checks, hashed passwords and tokens, lockout, expiry, consent, delete-my-data, call-back ranking |
+| Integration | `tests/test_integration_booking.py` | a whole conversation through agent + tools + database: what gets stored, past dates never booked |
+| Integration | `tests/test_integration_api.py` | the HTTP API end to end: auth, booking over 3 turns, ops key, rate limit, errors |
+| Integration | `tests/test_integration_ui.py` | the real website in Chromium: sign-in gate, calendar, confirm, Hindi mode, ops unlock |
+| End-to-end | `tests/test_e2e_live.py` | the deployed API with the real model (runs only when `TRAILMATE_API_URL` is set) |
+
+```
+pip install -r backend/requirements.txt pytest httpx pytest-playwright
+playwright install chromium
+pytest
+```
+
 ## Run it locally
 
 ```bash
@@ -92,7 +113,7 @@ backend/agent.py     the tool-calling loop and the system prompt
 backend/tools.py     search, quote, lead saving, scoring, follow-ups, ops report
 backend/data/        activities.json (sample catalogue)
 docs/                the website: index.html, ops.html, styles.css, app.js, photos.js (Unsplash photo credits)
-tests/               offline tests: the agent with a fake model, accounts and the call-back list
+tests/               unit, integration and end-to-end tests (see Tests)
 ```
 
 Built by **Eshan Vijayvargiya**, PGDM (Data Science & Analytics), Narayana Business School:

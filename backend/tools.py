@@ -49,6 +49,17 @@ def card(a):
 
 
 # ---------------- tool 1: search ----------------
+def to_number(value, default=None):
+    """'₹5,000' -> 5000, '2 people' -> 2, 3 -> 3. The model sometimes sends numbers as text."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value
+    m = re.search(r"\d+(?:\.\d+)?", str(value or "").replace(",", ""))
+    if not m:
+        return default
+    n = float(m.group())
+    return int(n) if n.is_integer() else n
+
+
 def search_activities(query="", category="", state="", near="", max_price=None, month=None,
                       age=None, difficulty="", limit=5):
     """Filter the catalogue, then rank by how many query words match."""
@@ -62,11 +73,11 @@ def search_activities(query="", category="", state="", near="", max_price=None, 
             continue
         if near and near.lower() not in (a["near"] + " " + a["place"]).lower():
             continue
-        if max_price and a["price"] > float(max_price):
+        if to_number(max_price) and a["price"] > to_number(max_price):
             continue
         if m and m not in a["months"]:
             continue
-        if age is not None and str(age).isdigit() and int(age) < a["min_age"]:
+        if to_number(age) is not None and to_number(age) < a["min_age"]:
             continue
         if difficulty and difficulty.lower() != a["difficulty"].lower():
             continue
@@ -78,7 +89,7 @@ def search_activities(query="", category="", state="", near="", max_price=None, 
     if any(score for score, _, _ in out):          # some activities match the words: drop the ones that don't
         out = [t for t in out if t[0]]
     out.sort(key=lambda t: (-t[0], -t[1]))
-    return [card(a) for _, _, a in out[:max(1, min(int(limit or 5), 8))]]
+    return [card(a) for _, _, a in out[:max(1, min(int(to_number(limit, 5) or 5), 8))]]
 
 
 # ---------------- tool 2: quote ----------------
@@ -126,7 +137,7 @@ def make_quote(activity_id, people=1, travel_date=""):
         return {"error": "Give the travel date as YYYY-MM-DD."}
     if d and d <= today:
         return {"error": past_date_error(d, today)}
-    people = max(1, int(people or 1))
+    people = max(1, int(to_number(people, 1)))
     subtotal = a["price"] * people
     discount = round(subtotal * GROUP_DISCOUNT) if people >= GROUP_DISCOUNT_FROM else 0
     in_season = None if d is None else d.month in a["months"]
@@ -159,6 +170,8 @@ def clean_phone(phone):
     digits = re.sub(r"\D", "", str(phone or ""))
     if len(digits) == 12 and digits.startswith("91"):
         digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):       # 0 98765 43210, a common way to write it
+        digits = digits[1:]
     return digits if re.fullmatch(r"[6-9]\d{9}", digits) else None
 
 
@@ -183,13 +196,15 @@ def score_lead(travel_date, people, phone_ok, today=None):
 
 def followup_plan(temperature, travel_date, now=None):
     now = now or now_ist()
-    plan = [("Call back", now + timedelta(hours=2 if temperature == "hot" else 24))]
+    call = now + timedelta(hours=2 if temperature == "hot" else 24)
+    plan = [("Call back", call)]
     d = parse_date(travel_date)
-    if d:
-        plan.append(("Send packing list and meeting point", datetime.combine(d - timedelta(days=2),
-                                                                               datetime.min.time()).replace(hour=10)))
+    if d:   # two days before the trip at 10 am, but never before the first call (a trip tomorrow, say)
+        two_days_before = datetime.combine(d - timedelta(days=2), datetime.min.time()).replace(hour=10)
+        plan.append(("Send packing list and meeting point", max(two_days_before, call + timedelta(hours=1))))
     if temperature != "hot":
         plan.append(("Nudge with a weekend offer", now + timedelta(days=3)))
+    plan.sort(key=lambda p: p[1])
     return [{"task": t, "due": w.strftime("%Y-%m-%d %H:%M")} for t, w in plan]
 
 
@@ -211,7 +226,7 @@ def create_lead(name, phone, activity_id, travel_date="", people=1, source="chat
     if d and d.month not in a["months"]:
         return {"error": f"{a['name']} doesn't run in {d:%B}. Season: {card(a)['season']}. "
                          f"Offer a date in season; the next one starts {next_open(a, today):%d %B %Y}."}
-    people = max(1, int(people or 1))
+    people = max(1, int(to_number(people, 1)))
     q = make_quote(a["id"], people, travel_date)
     temp, reason = score_lead(travel_date, people, True)
     plan = followup_plan(temp, travel_date)

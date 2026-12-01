@@ -1,90 +1,108 @@
-"""Offline tests for customer accounts and the call-back list (no AI, no network)."""
-import sys
-import tempfile
-from pathlib import Path
+"""Unit tests: customer accounts, consent and the call-back list in accounts.py."""
+import time
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
-import accounts  # noqa: E402
-import agent  # noqa: E402
-import tools  # noqa: E402
+import pytest
 
-tools.DB_PATH = Path(tempfile.mkdtemp()) / "test.db"
+import accounts
+import tools
+from conftest import in_season
 
 
-def test_signup_login_and_bad_password():
-    out = accounts.signup("Asha Rao", "+91 98765 43210", "secret1", "asha@example.com", True)
-    assert out["user"]["phone"] == "9876543210" and out["token"]
+def signup(name="Asha Rao", phone="9876543210", password="secret1", **kw):
+    return accounts.signup(name, phone, password, **kw)
+
+
+def test_signup_then_login():
+    out = signup(email="asha@example.com", consent_call=True)
+    assert out["user"] == {"name": "Asha Rao", "phone": "9876543210", "email": "asha@example.com",
+                           "consent_call": True, "since": out["user"]["since"]}
     assert accounts.user_from_token(out["token"])["name"] == "Asha Rao"
-    assert accounts.login("9876543210", "secret1")["user"]["name"] == "Asha Rao"
-    for bad in [("98765", "secret1"), ("9876543210", "wrong!")]:
-        try:
-            accounts.login(*bad)
-            assert False, "login should fail"
-        except accounts.AuthError:
-            pass
-    try:
-        accounts.signup("Asha Again", "9876543210", "secret2")
-        assert False, "duplicate phone should fail"
-    except accounts.AuthError:
-        pass
+    assert accounts.login("+91 98765 43210", "secret1")["user"]["name"] == "Asha Rao"
 
 
-def test_password_is_not_stored_in_plain_text():
-    accounts.signup("Plain Check", "9123456780", "hunter22")
+@pytest.mark.parametrize("kwargs, message", [
+    ({"name": " "}, "name"), ({"phone": "123"}, "mobile"), ({"password": "12345"}, "6 characters"),
+    ({"email": "not-an-email"}, "email"),
+])
+def test_signup_rejects_bad_input(kwargs, message):
+    with pytest.raises(accounts.AuthError, match=message):
+        signup(**kwargs)
+
+
+def test_one_account_per_number():
+    signup()
+    with pytest.raises(accounts.AuthError, match="already has an account"):
+        signup(name="Someone Else")
+
+
+def test_passwords_and_tokens_are_never_stored_in_plain_text():
+    out = signup(password="hunter22")
     with accounts._db() as con:
-        row = con.execute("SELECT pw_hash, salt FROM users WHERE phone='9123456780'").fetchone()
-    assert "hunter22" not in row["pw_hash"] and len(row["salt"]) == 32
+        user = dict(con.execute("SELECT * FROM users").fetchone())
+        tokens = [r[0] for r in con.execute("SELECT token FROM tokens")]
+    assert "hunter22" not in str(user) and out["token"] not in tokens and len(user["salt"]) == 32
 
 
-def test_callback_list_needs_consent_and_skips_bookings():
-    quoted = accounts.signup("Kiran Quote", "9000000001", "pass123", consent_call=True)
-    accounts.signup("No Consent", "9000000002", "pass123", consent_call=False)
-    booked = accounts.signup("Booked Bina", "9000000003", "pass123", consent_call=True)
-    uid = accounts.user_from_token(quoted["token"])["id"]
-    agent_tools_args = {"activity_id": "PRG-BIR", "people": 2,
-                        "travel_date": tools.next_date_in_season(tools.BY_ID["PRG-BIR"], 40).isoformat()}
-    accounts.log_tool(uid, "make_quote", agent_tools_args, tools.make_quote(**agent_tools_args))
-    tools.create_lead("Booked Bina", "9000000003", "RAF-RSK", "", 2, require_date=False)
-    out = accounts.callback_list()
-    names = [r["name"] for r in out["rows"]]
-    assert "Kiran Quote" in names and "No Consent" not in names and "Booked Bina" not in names
-    kiran = next(r for r in out["rows"] if r["name"] == "Kiran Quote")
-    assert kiran["level"] == 1 and "xxxxxx" in kiran["phone"] and "Tandem paragliding" in kiran["opener"]
-    assert accounts.callback_list(reveal=True)["rows"][0]["phone"].isdigit()
-    assert booked["user"]["consent_call"]
+def test_wrong_password_and_lockout_after_five_tries():
+    signup()
+    for _ in range(5):
+        with pytest.raises(accounts.AuthError, match="Wrong"):
+            accounts.login("9876543210", "nope!!")
+    with pytest.raises(accounts.AuthError, match="Too many"):
+        accounts.login("9876543210", "secret1")          # even the right password waits now
 
 
-def test_consent_off_and_delete_my_data():
-    out = accounts.signup("Del Me", "9000000009", "pass123", consent_call=True)
-    user = accounts.user_from_token(out["token"])
-    assert accounts.set_consent(user, False)["consent_call"] is False
-    tools.create_lead("Del Me", "9000000009", "SKI-GUL", "", 1, require_date=False)
-    accounts.delete_account(user)
+def test_logout_and_expired_tokens(monkeypatch):
+    out = signup()
+    accounts.logout(out["token"])
     assert accounts.user_from_token(out["token"]) is None
+    fresh = accounts.login("9876543210", "secret1")["token"]
+    monkeypatch.setattr(time, "time", lambda: 10 ** 12)    # far in the future
+    assert accounts.user_from_token(fresh) is None and accounts.user_from_token("") is None
+
+
+def test_consent_can_be_turned_off():
+    user = accounts.user_from_token(signup(consent_call=True)["token"])
+    assert accounts.set_consent(user, False)["consent_call"] is False
+
+
+def test_delete_my_data_removes_account_activity_and_bookings():
+    out = signup(consent_call=True)
+    user = accounts.user_from_token(out["token"])
+    accounts.log_tool(user["id"], "search_activities", {"category": "Rafting"}, tools.search_activities(category="Rafting"))
+    tools.create_lead("Asha Rao", "9876543210", "RAF-RSK", in_season("RAF-RSK"), 2)
+    accounts.delete_account(user)
     with accounts._db() as con:
-        assert not con.execute("SELECT 1 FROM leads WHERE phone='9000000009'").fetchone()
+        left = [con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("users", "tokens", "activity", "leads")]
+    assert left == [0, 0, 0, 0] and accounts.user_from_token(out["token"]) is None
 
 
-def test_agent_reports_tool_calls_and_knows_the_user():
-    seen, prompts = [], []
-
-    def fake_llm(messages, key, use_tools):
-        prompts.append(messages[0]["content"])
-        if len(prompts) == 1:
-            return {"tool_calls": [{"id": "1", "function": {"name": "search_activities",
-                                                             "arguments": '{"category": "Rafting"}'}}]}
-        return {"content": "Found rafting for you."}
-
-    out = agent.run_turn([], "rafting please", "k", llm=fake_llm,
-                         user={"name": "Asha Rao", "phone": "9876543210"},
-                         on_tool=lambda n, a, r: seen.append(n))
-    assert seen == ["search_activities"] and "Asha Rao" in prompts[0] and out["reply"]
+def test_describe_search_reads_like_a_sentence():
+    assert accounts.describe_search({"category": "Scuba", "max_price": 5000}) == "Scuba under Rs 5,000"
+    assert accounts.describe_search({"query": "rafting", "near": "Delhi", "month": "March"}) == "rafting near Delhi in March"
+    assert accounts.describe_search({}) == "the catalogue"
 
 
-def test_ui_hints_calendar_and_confirm():
-    q = tools.make_quote("RAF-RSK", 2, tools.next_date_in_season(tools.BY_ID["RAF-RSK"], 10).isoformat())
-    ui = agent.ui_hints("Which date would you like?", None, [tools.card(tools.BY_ID["RAF-RSK"])], None)
-    assert ui["pick_date"]["activity_id"] == "RAF-RSK" and "confirm" not in ui
-    ui = agent.ui_hints("That's Rs 2,400 for 2. Shall I hold it for you?", q, [], None)
-    assert ui["confirm"]["total"] == q["total"]
-    assert agent.ui_hints("Done, it's on hold.", q, [], {"lead_id": 1}) == {}
+def test_call_back_list_order_consent_and_masking():
+    quoted = accounts.user_from_token(signup("Kiran Q", "9000000001", consent_call=True)["token"])
+    searched = accounts.user_from_token(signup("Sam S", "9000000002", consent_call=True)["token"])
+    signup("Nina N", "9000000003", consent_call=True)                          # signed up only
+    signup("Ved V", "9000000004", consent_call=False)                          # said no to calls
+    signup("Bina B", "9000000005", consent_call=True)                          # booked
+    args = {"activity_id": "PRG-BIR", "people": 2, "travel_date": in_season("PRG-BIR", 40)}
+    accounts.log_tool(quoted["id"], "make_quote", args, tools.make_quote(**args))
+    accounts.log_tool(searched["id"], "search_activities", {"category": "Scuba"}, tools.search_activities(category="Scuba"))
+    tools.create_lead("Bina B", "9000000005", "RAF-RSK", in_season("RAF-RSK"), 2)
+
+    out = accounts.callback_list()
+    assert [(r["name"], r["stage"]) for r in out["rows"]] == [
+        ("Kiran Q", "Quoted, not booked"), ("Sam S", "Searched only"), ("Nina N", "Signed up only")]
+    assert out["stats"] == {"signed_up": 5, "consented": 4, "booked": 1, "to_call": 3}
+    assert out["rows"][0]["phone"] == "90xxxxxx01" and "Tandem paragliding" in out["rows"][0]["opener"]
+    assert accounts.callback_list(reveal=True)["rows"][0]["phone"] == "9000000001"
+
+
+def test_demo_customers_are_seeded_once():
+    accounts.seed_demo_users()
+    accounts.seed_demo_users()
+    assert accounts.callback_list()["stats"]["signed_up"] == 4
