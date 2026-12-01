@@ -25,7 +25,7 @@ class AuthError(ValueError):
 
 
 def _now():
-    return datetime.now().strftime("%Y-%m-%d %H:%M")
+    return tools.now_ist().strftime("%Y-%m-%d %H:%M")
 
 
 def _db():
@@ -155,7 +155,8 @@ def log_tool(user_id, name, args, result):
         row = ("search", result[0]["id"] if result else None, describe_search(args)[:140], None)
     elif name == "make_quote" and isinstance(result, dict) and "total" in result:
         when = f" on {args['travel_date']}" if tools.parse_date(args.get("travel_date")) else ""
-        row = ("quote", result["activity_id"], f"{result['people']} people{when}", result["total"])
+        n = result["people"]
+        row = ("quote", result["activity_id"], f"{n} {'person' if n == 1 else 'people'}{when}", result["total"])
     elif name == "create_lead" and isinstance(result, dict) and "lead_id" in result:
         row = ("lead", str(args.get("activity_id", "")).upper(), f"lead #{result['lead_id']}", result["total"])
     if row:

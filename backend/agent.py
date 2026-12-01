@@ -72,7 +72,7 @@ def run_turn(history, message, api_key, lang="en", llm=groq_chat, user=None, on_
     Returns reply text, the steps taken, activity cards to show, and any lead created."""
     lang_hint = "the customer chose Hindi, so answer in simple Hindi (Devanagari)." if lang == "hi" \
         else "default to English."
-    system = SYSTEM.format(today=date.today().isoformat(), lang_hint=lang_hint)
+    system = SYSTEM.format(today=tools.today_ist().isoformat(), lang_hint=lang_hint)
     if user:   # signed-in customer: never ask again for what we already have
         system += (f"\nThe customer is signed in as {user['name']}, mobile {user['phone']}. Don't ask for their name "
                    f"or phone; use these in create_lead, still only after they confirm the booking.")

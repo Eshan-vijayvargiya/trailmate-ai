@@ -8,6 +8,7 @@ import re
 import sqlite3
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 DATA = Path(__file__).parent / "data"
 ACTIVITIES = json.loads((DATA / "activities.json").read_text(encoding="utf-8"))
@@ -15,6 +16,15 @@ BY_ID = {a["id"]: a for a in ACTIVITIES}
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 GROUP_DISCOUNT_FROM, GROUP_DISCOUNT = 6, 0.10
 DB_PATH = DATA / "leads.db"
+IST = ZoneInfo("Asia/Kolkata")          # the server runs in UTC; the business runs on India time
+
+
+def now_ist():
+    return datetime.now(IST).replace(tzinfo=None)
+
+
+def today_ist():
+    return now_ist().date()
 
 
 def month_number(value):
@@ -65,6 +75,8 @@ def search_activities(query="", category="", state="", near="", max_price=None, 
         if words and score == 0 and not (category or state or near):
             continue
         out.append((score, -a["price"], a))
+    if any(score for score, _, _ in out):          # some activities match the words: drop the ones that don't
+        out = [t for t in out if t[0]]
     out.sort(key=lambda t: (-t[0], -t[1]))
     return [card(a) for _, _, a in out[:max(1, min(int(limit or 5), 8))]]
 
@@ -114,7 +126,7 @@ def parse_date(value):
 
 def score_lead(travel_date, people, phone_ok, today=None):
     """Hot = ready to book soon; warm = interested; cold = vague. Rules a sales team can read."""
-    today = today or date.today()
+    today = today or today_ist()
     d = parse_date(travel_date)
     days = (d - today).days if d else None
     if phone_ok and days is not None and 0 <= days <= 30:
@@ -125,7 +137,7 @@ def score_lead(travel_date, people, phone_ok, today=None):
 
 
 def followup_plan(temperature, travel_date, now=None):
-    now = now or datetime.now()
+    now = now or now_ist()
     plan = [("Call back", now + timedelta(hours=2 if temperature == "hot" else 24))]
     d = parse_date(travel_date)
     if d:
@@ -157,7 +169,7 @@ def create_lead(name, phone, activity_id, travel_date="", people=1, source="chat
         cur = con.execute(
             "INSERT INTO leads (created_at,name,phone,activity_id,activity,travel_date,people,total,"
             "temperature,reason,followups,whatsapp,source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (datetime.now().strftime("%Y-%m-%d %H:%M"), str(name).strip(), p, a["id"], a["name"],
+            (now_ist().strftime("%Y-%m-%d %H:%M"), str(name).strip(), p, a["id"], a["name"],
              str(travel_date or ""), people, q["total"], temp, reason, json.dumps(plan), wa, source))
         lead_id = cur.lastrowid
     return {"lead_id": lead_id, "temperature": temp, "reason": reason, "total": q["total"],
@@ -197,8 +209,8 @@ def seed_demo_leads():
     with _db() as con:
         if con.execute("SELECT COUNT(*) FROM leads").fetchone()[0]:
             return
-    soon = (date.today() + timedelta(days=12)).isoformat()
-    later = (date.today() + timedelta(days=55)).isoformat()
+    soon = (today_ist() + timedelta(days=12)).isoformat()
+    later = (today_ist() + timedelta(days=55)).isoformat()
     create_lead("Demo Aarav", "9876500011", "PRG-BIR", soon, 2, "demo")
     create_lead("Demo Meera", "9876500022", "SCB-HAV", later, 4, "demo")
     create_lead("Demo Kabir", "9876500033", "RAF-RSK", "", 6, "demo")
