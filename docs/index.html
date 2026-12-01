@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preload" as="image" href="https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&q=72&w=1800" imagesrcset="https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&q=72&w=1200 1200w, https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&q=72&w=1800 1800w, https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&q=72&w=2600 2600w" imagesizes="100vw">
 <link rel="stylesheet" href="styles.css">
 <script src="config.js"></script>
 </head>
@@ -22,8 +23,9 @@
 
 <main>
 <section class="hero">
-  <canvas id="terrain" aria-hidden="true"></canvas>
-  <div class="hero-fade" aria-hidden="true"></div>
+  <div class="hero-photo" aria-hidden="true"><img id="hero-img" src="https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&q=72&w=1800" srcset="https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&q=72&w=1200 1200w, https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&q=72&w=1800 1800w, https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&q=72&w=2600 2600w" sizes="100vw" alt="" fetchpriority="high"></div>
+  <div class="hero-shade" aria-hidden="true"></div>
+  <a class="credit hero-credit" href="https://unsplash.com/photos/ama-dablam-peak-in-nepal-mountains-9wg5jCEPBsw" target="_blank" rel="noopener">Ama Dablam, Himalayas. Photo: Rohit Tandon, Unsplash</a>
 
   <div class="hero-copy">
     <p class="kicker"><span class="dot"></span>AI booking agent for Indian adventures</p>
@@ -62,7 +64,7 @@
 
   <aside class="steps glass" aria-label="What the agent did">
     <h2>Agent steps</h2>
-    <ol id="steps"><li class="empty">Each tool the agent uses shows up here and lights the trail on the mountain.</li></ol>
+    <ol id="steps"><li class="empty">Each tool the agent uses shows up here: search, quote, save booking.</li></ol>
   </aside>
 </section>
 
@@ -87,11 +89,10 @@
 
 <footer>
   <p>TrailMate AI is a portfolio project by Eshan Vijayvargiya. Sample catalogue and prices; not a real booking service and not affiliated with any travel company.</p>
-  <p>Built with FastAPI, Groq (gpt-oss-20b with tool calling), Three.js and the browser's Web Speech API.</p>
+  <p>Built with FastAPI, Groq (gpt-oss-20b with tool calling) and the browser's Web Speech API. Photos from <a href="https://unsplash.com" target="_blank" rel="noopener">Unsplash</a>, used under the Unsplash License; credits are on each photo.</p>
 </footer>
 
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
-<script type="module" src="terrain.js"></script>
+<script src="photos.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
