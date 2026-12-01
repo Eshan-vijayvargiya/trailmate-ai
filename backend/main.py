@@ -7,6 +7,7 @@ GET  /api/ops         leads, follow-ups and the daily report (phones masked)
 POST /api/auth/signup, /api/auth/login, /api/auth/logout    customer accounts
 GET  /api/me, POST /api/me/consent, DELETE /api/me           own profile, call consent, delete my data
 GET  /api/callbacks   consenting customers who haven't booked (full numbers only with the X-Ops-Key header)
+POST /api/pay/start, /api/pay/confirm                         advance payment that confirms a held slot
 """
 import hmac
 import os
@@ -20,6 +21,7 @@ from pydantic import BaseModel, Field
 
 import accounts
 import agent
+import payments
 import tools
 
 API_KEY = os.environ.get("GROQ_API_KEY", "")
@@ -28,6 +30,7 @@ app = FastAPI(title="TrailMate AI")
 app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("ALLOWED_ORIGINS", "*").split(","),
                    allow_methods=["GET", "POST", "DELETE"], allow_headers=["*"])
 SESSIONS: "OrderedDict[str, list]" = OrderedDict()   # session id -> chat history (kept in memory)
+PENDING: dict = {}                                   # session -> last quote waiting for the customer's yes
 MAX_SESSIONS = 500
 RATE: dict = {}                                      # session id -> recent request times
 
@@ -53,6 +56,14 @@ class LoginIn(BaseModel):
 
 class ConsentIn(BaseModel):
     consent_call: bool
+
+
+class PayIn(BaseModel):
+    lead_id: int
+    session_id: str | None = None
+    razorpay_payment_id: str = ""
+    razorpay_order_id: str = ""
+    razorpay_signature: str = ""
 
 
 @app.on_event("startup")
@@ -110,6 +121,31 @@ def delete_me(authorization: str | None = Header(None)):
     return {"deleted": True}
 
 
+@app.post("/api/pay/start")
+def pay_start(body: PayIn, authorization: str | None = Header(None)):
+    try:
+        return payments.start(body.lead_id, need_user(authorization))
+    except payments.PayError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/pay/confirm")
+def pay_confirm(body: PayIn, authorization: str | None = Header(None)):
+    user = need_user(authorization)
+    try:
+        lead = payments.confirm(body.lead_id, user, body.razorpay_payment_id, body.razorpay_order_id,
+                                body.razorpay_signature)
+    except payments.PayError as e:
+        raise HTTPException(400, str(e))
+    msg = (f"Payment of Rs {lead['advance']:,} received. Booking #{lead['id']} is confirmed: {lead['activity']}"
+           f" on {lead['travel_date']} for {lead['people']}. The balance is paid at the spot.")
+    key = f"{user['id']}:{body.session_id}"
+    if body.session_id and key in SESSIONS:           # so the agent knows it's paid if they keep chatting
+        SESSIONS[key].append({"role": "assistant", "content": msg})
+    return {"status": lead["status"], "lead_id": lead["id"], "paid": lead["advance"], "message": msg,
+            "demo": not payments.live()}
+
+
 @app.get("/api/callbacks")
 def callbacks(x_ops_key: str | None = Header(None)):
     unlocked = bool(OPS_KEY) and hmac.compare_digest((x_ops_key or "").encode(), OPS_KEY.encode())
@@ -120,7 +156,8 @@ def callbacks(x_ops_key: str | None = Header(None)):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "ai": bool(API_KEY), "model": agent.MODEL, "activities": len(tools.ACTIVITIES)}
+    return {"ok": True, "ai": bool(API_KEY), "model": agent.MODEL, "activities": len(tools.ACTIVITIES),
+            "payments": "razorpay-test" if payments.live() else "demo"}
 
 
 @app.get("/api/activities")
@@ -147,10 +184,16 @@ def chat(body: ChatIn, authorization: str | None = Header(None)):
                              on_tool=lambda n, a, r: accounts.log_tool(user["id"], n, a, r))
     except Exception as e:   # network or model error: tell the visitor plainly
         raise HTTPException(502, f"The AI service didn't answer ({str(e)[:120]}). Try again.")
+    if out.get("quote"):
+        PENDING[key] = out["quote"]
+    if out.get("lead"):
+        PENDING.pop(key, None)
+    out["ui"] = agent.ui_hints(out["reply"], PENDING.get(key), out["cards"], out["lead"])
+    out.pop("quote", None)
     history += [{"role": "user", "content": body.message}, {"role": "assistant", "content": out["reply"]}]
     SESSIONS[key] = history[-agent.HISTORY:]
     while len(SESSIONS) > MAX_SESSIONS:
-        SESSIONS.popitem(last=False)
+        PENDING.pop(SESSIONS.popitem(last=False)[0], None)
     return {"session_id": sid, **out}
 
 

@@ -82,21 +82,70 @@ def search_activities(query="", category="", state="", near="", max_price=None, 
 
 
 # ---------------- tool 2: quote ----------------
+# ---------------- dates and seasons ----------------
+def next_open(a, today=None):
+    """Today if the activity is in season now, else the 1st of its next season month."""
+    today = today or today_ist()
+    for k in range(13):
+        m, y = (today.month - 1 + k) % 12 + 1, today.year + (today.month - 1 + k) // 12
+        if m in a["months"]:
+            return today if k == 0 else date(y, m, 1)
+    return None
+
+
+def next_date_in_season(a, min_days=1, today=None):
+    """First in-season date at least min_days from today (used for demo data and tests)."""
+    return next_open(a, (today or today_ist()) + timedelta(days=min_days))
+
+
+def season_status(a, today=None):
+    today = today or today_ist()
+    if today.month in a["months"]:
+        return "open now"
+    return f"closed now; next season opens {next_open(a, today):%B %Y}"
+
+
+def past_date_error(d, today):
+    try:
+        nxt = d.replace(year=today.year)
+        if nxt <= today:
+            nxt = d.replace(year=today.year + 1)
+    except ValueError:                      # 29 Feb
+        nxt = date(today.year + 1, 3, 1)
+    return (f"{d.isoformat()} is not a future date (today is {today.isoformat()}). "
+            f"The next {d:%d %B} is {nxt.isoformat()}. Check the date with the customer.")
+
+
 def make_quote(activity_id, people=1, travel_date=""):
     a = BY_ID.get(str(activity_id).upper())
     if not a:
         return {"error": f"No activity with id {activity_id}. Search first."}
+    today = today_ist()
+    d = parse_date(travel_date) if travel_date else None
+    if travel_date and not d:
+        return {"error": "Give the travel date as YYYY-MM-DD."}
+    if d and d <= today:
+        return {"error": past_date_error(d, today)}
     people = max(1, int(people or 1))
     subtotal = a["price"] * people
     discount = round(subtotal * GROUP_DISCOUNT) if people >= GROUP_DISCOUNT_FROM else 0
-    m = month_number(travel_date)
-    in_season = None if m is None else m in a["months"]
+    in_season = None if d is None else d.month in a["months"]
+    note = "Indicative sample price, taxes extra."
+    if in_season is False:
+        note += f" {d:%B} is outside the season ({card(a)['season']}): offer a date in season instead."
+    elif d is None:
+        note += " Ask for a travel date before booking."
     return {"activity_id": a["id"], "activity": a["name"], "place": a["place"], "people": people,
             "price_per_person": a["price"], "subtotal": subtotal, "group_discount": discount,
-            "total": subtotal - discount, "in_season": in_season,
-            "season": card(a)["season"], "min_age": a["min_age"],
-            "note": "Indicative sample price, taxes extra." + (
-                "" if in_season in (None, True) else " This date is outside the season.")}
+            "total": subtotal - discount, "travel_date": d.isoformat() if d else "",
+            "in_season": in_season, "bookable": bool(d and in_season),
+            "season": card(a)["season"], "season_status": season_status(a, today),
+            "advance": advance_for(subtotal - discount), "min_age": a["min_age"], "note": note}
+
+
+def advance_for(total):
+    """20% advance to confirm a slot, rounded to Rs 10, at least Rs 500 (or the full amount if smaller)."""
+    return min(total, max(500, round(total * 0.2 / 10) * 10))
 
 
 # ---------------- tool 3: save lead ----------------
@@ -107,6 +156,10 @@ def _db():
         id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, name TEXT, phone TEXT,
         activity_id TEXT, activity TEXT, travel_date TEXT, people INTEGER, total INTEGER,
         temperature TEXT, reason TEXT, followups TEXT, whatsapp TEXT, source TEXT)""")
+    have = {r[1] for r in con.execute("PRAGMA table_info(leads)")}
+    for col in ("status TEXT", "advance INTEGER", "hold_until TEXT", "paid_at TEXT", "payment_id TEXT", "order_id TEXT"):
+        if col.split()[0] not in have:
+            con.execute(f"ALTER TABLE leads ADD COLUMN {col}")
     return con
 
 
@@ -148,7 +201,8 @@ def followup_plan(temperature, travel_date, now=None):
     return [{"task": t, "due": w.strftime("%Y-%m-%d %H:%M")} for t, w in plan]
 
 
-def create_lead(name, phone, activity_id, travel_date="", people=1, source="chat"):
+def create_lead(name, phone, activity_id, travel_date="", people=1, source="chat", require_date=True):
+    """Holds a slot for 24 hours. It is NOT a confirmed booking until the advance is paid."""
     a = BY_ID.get(str(activity_id).upper())
     if not a:
         return {"error": f"No activity with id {activity_id}."}
@@ -157,23 +211,51 @@ def create_lead(name, phone, activity_id, travel_date="", people=1, source="chat
     p = clean_phone(phone)
     if not p:
         return {"error": "That phone number is not a valid 10-digit Indian mobile. Ask again."}
+    today, d = today_ist(), parse_date(travel_date)
+    if require_date and not d:
+        return {"error": "Ask for the travel date first (YYYY-MM-DD)."}
+    if d and d <= today:
+        return {"error": past_date_error(d, today)}
+    if d and d.month not in a["months"]:
+        return {"error": f"{a['name']} doesn't run in {d:%B}. Season: {card(a)['season']}. "
+                         f"Offer a date in season; the next one starts {next_open(a, today):%d %B %Y}."}
     people = max(1, int(people or 1))
     q = make_quote(a["id"], people, travel_date)
     temp, reason = score_lead(travel_date, people, True)
     plan = followup_plan(temp, travel_date)
     first = str(name).strip().split()[0].title()
-    when = f" on {travel_date}" if parse_date(travel_date) else ""
-    wa = (f"Hi {first}, thanks for choosing {a['name']} at {a['place']}{when} for {people}. "
-          f"Your quote is Rs {q['total']:,} (taxes extra). Reply YES to hold your slot. - TrailMate")
+    when = f" on {d:%d %b %Y}" if d else ""
+    advance = advance_for(q["total"])
+    hold_until = (now_ist() + timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
+    wa = (f"Hi {first}, your slot for {a['name']} at {a['place']}{when} for {people} is on hold till {hold_until}. "
+          f"Total Rs {q['total']:,} (taxes extra). Pay Rs {advance:,} advance to confirm. - TrailMate")
     with _db() as con:
         cur = con.execute(
             "INSERT INTO leads (created_at,name,phone,activity_id,activity,travel_date,people,total,"
-            "temperature,reason,followups,whatsapp,source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "temperature,reason,followups,whatsapp,source,status,advance,hold_until) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (now_ist().strftime("%Y-%m-%d %H:%M"), str(name).strip(), p, a["id"], a["name"],
-             str(travel_date or ""), people, q["total"], temp, reason, json.dumps(plan), wa, source))
+             d.isoformat() if d else "", people, q["total"], temp, reason, json.dumps(plan), wa, source,
+             "on_hold", advance, hold_until))
         lead_id = cur.lastrowid
-    return {"lead_id": lead_id, "temperature": temp, "reason": reason, "total": q["total"],
-            "followups": plan, "whatsapp_draft": wa}
+    return {"lead_id": lead_id, "status": "on_hold", "temperature": temp, "reason": reason, "total": q["total"],
+            "advance": advance, "hold_until": hold_until, "travel_date": d.isoformat() if d else "",
+            "activity": a["name"], "followups": plan, "whatsapp_draft": wa,
+            "say_to_customer": f"The slot is on hold till {hold_until}. It is confirmed only after the "
+                               f"Rs {advance:,} advance is paid with the Pay button. Do not call it confirmed."}
+
+
+def get_lead(lead_id):
+    with _db() as con:
+        r = con.execute("SELECT * FROM leads WHERE id=?", (lead_id,)).fetchone()
+    return dict(r) if r else None
+
+
+def mark_paid(lead_id, payment_id, order_id=None):
+    with _db() as con:
+        con.execute("UPDATE leads SET status='confirmed', paid_at=?, payment_id=?, order_id=COALESCE(?, order_id) "
+                    "WHERE id=?", (now_ist().strftime("%Y-%m-%d %H:%M"), payment_id, order_id, lead_id))
+    return get_lead(lead_id)
 
 
 # ---------------- ops desk (dashboard + daily report) ----------------
@@ -189,6 +271,8 @@ def ops_summary():
         r["followups"] = json.loads(r["followups"] or "[]")
     by = {t: [r for r in rows if r["temperature"] == t] for t in ("hot", "warm", "cold")}
     pipeline = sum(r["total"] or 0 for r in rows if r["temperature"] != "cold")
+    paid = [r for r in rows if r.get("status") == "confirmed"]
+    collected = sum(r["advance"] or 0 for r in paid)
     top = {}
     for r in rows:
         top[r["activity"]] = top.get(r["activity"], 0) + 1
@@ -196,11 +280,12 @@ def ops_summary():
     due = sorted(({"lead_id": r["id"], "name": r["name"], **f} for r in rows for f in r["followups"]),
                  key=lambda f: f["due"])[:10]
     report = (f"{len(rows)} leads so far: {len(by['hot'])} hot, {len(by['warm'])} warm, {len(by['cold'])} cold. "
+              f"{len(paid)} paid, Rs {collected:,} advance collected. "
               f"Pipeline worth Rs {pipeline:,} (hot and warm). "
               + (f"Most asked: {', '.join(f'{n} ({c})' for n, c in top_list)}. " if top_list else "")
               + (f"Call {by['hot'][0]['name']} first." if by["hot"] else "No hot leads yet."))
     return {"metrics": {"leads": len(rows), "hot": len(by["hot"]), "warm": len(by["warm"]),
-                        "cold": len(by["cold"]), "pipeline": pipeline},
+                        "cold": len(by["cold"]), "pipeline": pipeline, "paid": len(paid), "collected": collected},
             "leads": rows, "followups": due, "report": report}
 
 
@@ -209,11 +294,10 @@ def seed_demo_leads():
     with _db() as con:
         if con.execute("SELECT COUNT(*) FROM leads").fetchone()[0]:
             return
-    soon = (today_ist() + timedelta(days=12)).isoformat()
-    later = (today_ist() + timedelta(days=55)).isoformat()
-    create_lead("Demo Aarav", "9876500011", "PRG-BIR", soon, 2, "demo")
-    create_lead("Demo Meera", "9876500022", "SCB-HAV", later, 4, "demo")
-    create_lead("Demo Kabir", "9876500033", "RAF-RSK", "", 6, "demo")
+    day = lambda aid, n: next_date_in_season(BY_ID[aid], n).isoformat()
+    create_lead("Demo Aarav", "9876500011", "RAF-RSK", day("RAF-RSK", 12), 2, "demo")
+    create_lead("Demo Meera", "9876500022", "SCB-HAV", day("SCB-HAV", 55), 4, "demo")
+    create_lead("Demo Kabir", "9876500033", "PRG-BIR", "", 6, "demo", require_date=False)
 
 
 TOOLS_SPEC = [
@@ -234,10 +318,11 @@ TOOLS_SPEC = [
         "description": "Price for an activity, people and date. Always use this for any price you state.",
         "parameters": {"type": "object", "required": ["activity_id"], "properties": {
             "activity_id": {"type": "string"}, "people": {"type": "integer"},
-            "travel_date": {"type": "string", "description": "YYYY-MM-DD if known"}}}}},
+            "travel_date": {"type": "string", "description": "YYYY-MM-DD, must be after today"}}}}},
     {"type": "function", "function": {
         "name": "create_lead",
-        "description": "Save a booking request after the customer confirmed and gave name and phone.",
+        "description": "Hold a slot for 24 hours after the customer confirmed activity, future in-season date "
+                       "and people. Not a confirmed booking: they pay the advance with the Pay button.",
         "parameters": {"type": "object", "required": ["name", "phone", "activity_id"], "properties": {
             "name": {"type": "string"}, "phone": {"type": "string"}, "activity_id": {"type": "string"},
             "travel_date": {"type": "string", "description": "YYYY-MM-DD"}, "people": {"type": "integer"}}}}},

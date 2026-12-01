@@ -169,7 +169,10 @@ def callback_list(reveal=False):
     """Consenting customers with no booking, most promising first: quoted, then searched, then signed up only."""
     with _db() as con:
         users = [dict(r) for r in con.execute("SELECT * FROM users ORDER BY last_seen DESC LIMIT 500")]
-        booked = {r[0] for r in con.execute("SELECT DISTINCT phone FROM leads")}
+        booked = {r[0] for r in con.execute("SELECT DISTINCT phone FROM leads WHERE status='confirmed'")}
+        held = {}
+        for r in con.execute("SELECT * FROM leads WHERE COALESCE(status,'on_hold')='on_hold' ORDER BY id"):
+            held[r["phone"]] = dict(r)                  # latest unpaid hold per phone
         acts = defaultdict(list)
         for r in con.execute("SELECT * FROM activity ORDER BY id DESC"):
             acts[r["user_id"]].append(dict(r))
@@ -181,7 +184,14 @@ def callback_list(reveal=False):
         quote = next((x for x in a if x["kind"] == "quote"), None)
         search = next((x for x in a if x["kind"] == "search"), None)
         first = u["name"].split()[0].title()
-        if quote:
+        hold = held.get(u["phone"])
+        if hold:
+            level = 0
+            interest = (f"Held {hold['activity']} for {hold['people']} on {hold['travel_date'] or 'no date'}, "
+                        f"Rs {hold['total']:,}; advance Rs {(hold['advance'] or 0):,} not paid")
+            opener = (f"Hi {first}, this is TrailMate. Your slot for {hold['activity']} is on hold. "
+                      f"Shall I send the payment link for the Rs {(hold['advance'] or 0):,} advance so it's confirmed?")
+        elif quote:
             act = tools.BY_ID.get(quote["activity_id"], {}).get("name", quote["activity_id"])
             level, interest = 1, f"Quoted {act}, {quote['detail']}, Rs {quote['total']:,}"
             opener = (f"Hi {first}, this is TrailMate. You checked {act} for {quote['detail']}. "
@@ -195,7 +205,7 @@ def callback_list(reveal=False):
             opener = f"Hi {first}, thanks for joining TrailMate. What kind of adventure are you planning next?"
         rows.append({"name": u["name"], "phone": u["phone"] if reveal else tools.mask(u["phone"]),
                      "email": (u["email"] or "") if reveal else "", "level": level,
-                     "stage": ["", "Quoted, not booked", "Searched only", "Signed up only"][level],
+                     "stage": ["Held, not paid", "Quoted, not booked", "Searched only", "Signed up only"][level],
                      "interest": interest, "opener": opener, "last_seen": u["last_seen"],
                      "consent_at": u["consent_at"], "searches": sum(x["kind"] == "search" for x in a)})
     rows.sort(key=lambda r: r["level"])            # stable: keeps most recent first within each level

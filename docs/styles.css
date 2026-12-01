@@ -352,3 +352,31 @@ footer p { margin: 4px 0; max-width: 80ch; }
 .stage { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .stage.l1 { color: var(--hot); background: rgba(255, 107, 74, .14); } .stage.l2 { color: var(--warm); background: rgba(255, 181, 71, .14); } .stage.l3 { color: var(--cold); background: rgba(122, 162, 255, .14); }
 .calls-stats { color: var(--snow-dim); font-size: 14px; margin: 0 0 12px; }
+
+/* ---------- in-chat calendar, confirm buttons, payment ---------- */
+.cal { margin-top: 12px; padding: 12px; border-radius: 16px; background: rgba(7, 10, 31, .35); box-shadow: inset 0 0 0 1px var(--snow-faint); max-width: 320px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cal-head strong { font: 700 14px var(--display); }
+.cal .nav { width: 32px; height: 32px; border: 0; border-radius: 10px; cursor: pointer; color: var(--snow); background: rgba(255, 255, 255, .08); font-size: 18px; }
+.cal .nav:disabled { opacity: .3; cursor: default; }
+.cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+.cal-week span { font-size: 11.5px; color: var(--snow-dim); padding-bottom: 4px; }
+.cal-grid button { aspect-ratio: 1; border: 0; border-radius: 9px; cursor: pointer; font: 600 13px var(--body); color: var(--snow);
+  background: rgba(255, 255, 255, .07); transition: background .2s, transform .2s; }
+.cal-grid button:hover:not(:disabled) { background: rgba(255, 181, 71, .3); transform: translateY(-1px); }
+.cal-grid button:disabled { opacity: .28; cursor: default; }
+.cal-grid button.off { background: none; text-decoration: line-through; }
+.cal-grid button.picked { opacity: 1; color: #2a1204; background: var(--sunrise); }
+.cal-note { margin: 8px 0 0; font-size: 12.5px; color: var(--snow-dim); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.actions .btn { padding: 10px 14px; font-size: 13.5px; border-radius: 12px; }
+.leadcard .btn.pay { display: flex; width: 100%; margin-top: 10px; padding: 11px; font-size: 14px; }
+.paid-badge { display: block; margin-top: 10px; padding: 9px 12px; border-radius: 10px; font-weight: 700; color: #04221d; background: var(--glacier); text-align: center; }
+.leadcard.paid { border-color: var(--glacier); }
+.pay-rows { margin: 0 0 14px; display: grid; gap: 2px; }
+.pay-rows div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--snow-faint); font-size: 14.5px; }
+.pay-rows dt { color: var(--snow-dim); } .pay-rows dd { margin: 0; font-weight: 600; text-align: right; }
+.pay-rows div:nth-last-child(2) dd { color: var(--saffron); font-size: 17px; }
+.demo-note { font-size: 12.5px; color: var(--snow-dim); padding: 10px 12px; border-radius: 10px; background: rgba(255, 181, 71, .08); box-shadow: inset 0 0 0 1px rgba(255, 181, 71, .3); }
+.pay-state { font-size: 13px; font-weight: 600; color: var(--warm) !important; }
+.pay-state.ok { color: var(--glacier) !important; }

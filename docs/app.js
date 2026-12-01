@@ -19,8 +19,8 @@
     } catch {
       status.textContent = tries ? "Waking the agent (free server, up to a minute)" : "Connecting";
       status.className = "status";
-      if (tries < 8) setTimeout(() => health(tries + 1), 8000);
-      else { status.textContent = "Agent offline"; status.className = "status off"; }
+      if (tries >= 8) { status.textContent = "Agent offline, retrying"; status.className = "status off"; }
+      setTimeout(() => health(tries + 1), tries < 8 ? 8000 : 20000);   // keep trying: a redeploy can take a few minutes
     }
   }
 
@@ -145,10 +145,14 @@
           `<div><span>${esc(c.name)}, ${esc(c.place)}</span><b>${rupees(c.price)}</b></div>`).join("")}</div>`;
       }
       if (j.lead) {
-        extra += `<div class="leadcard">Booking lead #${j.lead.lead_id} saved as <b>${esc(j.lead.temperature)}</b>, total ${rupees(j.lead.total)}. First follow-up: ${esc(j.lead.followups[0].task.toLowerCase())} at ${esc(j.lead.followups[0].due)}.</div>`;
-        window.trail?.summit();
+        const L = j.lead;
+        extra += `<div class="leadcard"><b>Slot on hold</b>, booking #${L.lead_id}: ${esc(L.activity)}${L.travel_date ? " on " + esc(niceDate(L.travel_date)) : ""}.
+          Total ${rupees(L.total)}. Pay ${rupees(L.advance)} advance by ${esc(L.hold_until)} to confirm; the rest is paid at the spot.
+          <button type="button" class="btn primary pay" data-lead="${L.lead_id}"><span>Pay ${rupees(L.advance)} advance</span></button></div>`;
       }
-      add(j.reply, "bot", extra);
+      const li = add(j.reply, "bot", extra);
+      if (j.ui?.pick_date) li.appendChild(calendar(j.ui.pick_date));
+      if (j.ui?.confirm) li.appendChild(confirmRow(j.ui.confirm));
       showSteps(j.steps || []);
       speak(j.reply);
     } catch (e) {
@@ -170,6 +174,105 @@
     document.querySelectorAll(".lang button").forEach(x => x.setAttribute("aria-pressed", x === b));
     input.placeholder = lang === "hi" ? "दिल्ली के पास राफ्टिंग, 3 लोग, अगले शनिवार" : "Rafting near Delhi for 3 next Saturday";
   }));
+
+  // ---------- calendar, confirm buttons and the advance payment ----------
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const niceDate = s => { const d = new Date(s + "T00:00:00"); return isNaN(d) ? s : d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }); };
+  function calendar(o) {
+    // o: {activity, months: [1..12 in season], today: "YYYY-MM-DD"}
+    const today = new Date((o.today || iso(new Date())) + "T00:00:00");
+    const inSeason = m => o.months.includes(m + 1);
+    let view = new Date(today.getFullYear(), today.getMonth(), 1);
+    for (let k = 0; k < 12 && !inSeason(view.getMonth()); k++) view = new Date(view.getFullYear(), view.getMonth() + 1, 1);
+    const first = new Date(today.getFullYear(), today.getMonth(), 1), last = new Date(today.getFullYear() + 1, today.getMonth(), 1);
+    const el = document.createElement("div");
+    el.className = "cal";
+    const draw = () => {
+      const y = view.getFullYear(), m = view.getMonth(), open = inSeason(m);
+      const lead = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
+      let cells = "";
+      for (let i = 0; i < lead; i++) cells += "<span></span>";
+      for (let d = 1; d <= days; d++) {
+        const dt = new Date(y, m, d), ok = open && dt > today;
+        cells += `<button type="button" data-d="${iso(dt)}" ${ok ? "" : "disabled"} class="${open ? "" : "off"}">${d}</button>`;
+      }
+      el.innerHTML = `<div class="cal-head"><button type="button" class="nav" data-step="-1" ${view <= first ? "disabled" : ""} aria-label="Previous month">‹</button>
+        <strong>${MONTHS[m]} ${y}</strong><button type="button" class="nav" data-step="1" ${view >= last ? "disabled" : ""} aria-label="Next month">›</button></div>
+        <div class="cal-week"><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span></div>
+        <div class="cal-grid">${cells}</div>
+        <p class="cal-note">${open ? "Pick a date for " + esc(o.activity) + "." : esc(o.activity) + " doesn't run in " + MONTHS[m] + "."} Season: ${o.months.map(x => MONTHS[x - 1]).join(", ")}.</p>`;
+    };
+    el.addEventListener("click", e => {
+      const b = e.target.closest("button");
+      if (!b || b.disabled) return;
+      if (b.dataset.step) { view = new Date(view.getFullYear(), view.getMonth() + Number(b.dataset.step), 1); draw(); return; }
+      el.querySelectorAll(".cal-grid button").forEach(x => x.disabled = true);
+      b.classList.add("picked");
+      ask((lang === "hi" ? "मेरी तारीख " : "My date is ") + niceDate(b.dataset.d) + ` (${b.dataset.d})`);
+    });
+    draw();
+    return el;
+  }
+  function confirmRow(c) {
+    const row = document.createElement("div");
+    row.className = "actions";
+    row.innerHTML = `<button type="button" class="btn primary" data-act="yes"><span>Confirm and hold · ${rupees(c.total)}</span></button>
+      <button type="button" class="btn ghost" data-act="date"><span>Change date</span></button>
+      <button type="button" class="btn ghost" data-act="no"><span>Not now</span></button>`;
+    row.addEventListener("click", e => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      row.querySelectorAll("button").forEach(x => x.disabled = true);
+      if (b.dataset.act === "yes") ask(`Yes, confirm ${c.activity} for ${c.people} on ${niceDate(c.travel_date)} (${c.travel_date}). Hold it.`);
+      else if (b.dataset.act === "no") ask("Not now, thanks.");
+      else row.after(calendar({ activity: c.activity, months: c.months }));
+    });
+    return row;
+  }
+  const payDlg = $("#pay");
+  let paying = null;
+  $("#log").addEventListener("click", e => { const b = e.target.closest(".pay"); if (b && !b.disabled) startPay(Number(b.dataset.lead), b); });
+  async function startPay(leadId, btn) {
+    btn.disabled = true;
+    try {
+      const s = await api("/api/pay/start", { method: "POST", body: JSON.stringify({ lead_id: leadId, session_id: sessionId }) });
+      if (s.mode === "razorpay") {
+        await loadScript("https://checkout.razorpay.com/v1/checkout.js");
+        new window.Razorpay({ key: s.key_id, order_id: s.order_id, amount: s.amount * 100, currency: s.currency, name: "TrailMate",
+          description: `Advance for ${s.activity}`, prefill: s.prefill, theme: { color: "#ff8a4c" },
+          handler: r => finishPay(leadId, btn, r), modal: { ondismiss: () => { btn.disabled = false; } } }).open();
+      } else {
+        paying = { leadId, btn };
+        $("#pay-rows").innerHTML = [["Activity", s.activity], ["Date", niceDate(s.travel_date)], ["People", s.people],
+          ["Total", rupees(s.total)], ["Pay now (advance)", rupees(s.amount)], ["Pay at the spot", rupees(s.total - s.amount)]]
+          .map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("");
+        $("#pay-go span").textContent = `Pay ${rupees(s.amount)} (demo)`;
+        payDlg.querySelector(".err").textContent = "";
+        payDlg.showModal();
+      }
+    } catch (x) { add(x.message, "bot err"); btn.disabled = false; }
+  }
+  $("#pay-go").addEventListener("click", async e => {
+    if (!paying) return;
+    e.currentTarget.disabled = true;
+    try { await finishPay(paying.leadId, paying.btn, {}); payDlg.close(); }
+    catch (x) { payDlg.querySelector(".err").textContent = x.message; }
+    finally { e.currentTarget.disabled = false; }
+  });
+  payDlg.addEventListener("close", () => { if (paying && !paying.btn.classList.contains("done")) paying.btn.disabled = false; paying = null; });
+  async function finishPay(leadId, btn, r) {
+    const out = await api("/api/pay/confirm", { method: "POST", body: JSON.stringify({ lead_id: leadId, session_id: sessionId, ...r }) });
+    btn.classList.add("done");
+    btn.closest(".leadcard").classList.add("paid");
+    btn.outerHTML = `<span class="paid-badge">Paid ${rupees(out.paid)} · booking confirmed</span>`;
+    add(out.message + (out.demo ? " (Demo payment: no real money moved.)" : ""), "bot");
+  }
+  const loadScript = src => new Promise((ok, fail) => {
+    if (document.querySelector(`script[src="${src}"]`)) return ok();
+    const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => fail(new Error("Couldn't load the payment window. Check your connection."));
+    document.head.appendChild(s);
+  });
 
   // ---------- voice: browser speech-to-text and text-to-speech ----------
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;

@@ -12,6 +12,10 @@ services:
         sync: false
       - key: OPS_KEY          # password for the ops desk to see full phone numbers and download the call list
         sync: false
+      - key: RAZORPAY_KEY_ID  # optional: Razorpay TEST mode keys; without them the payment step runs as a demo
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
       - key: GROQ_MODEL
         value: openai/gpt-oss-20b
       - key: PYTHON_VERSION

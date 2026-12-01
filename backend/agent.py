@@ -6,6 +6,7 @@
 Every tool call is recorded, so the website can show the agent's steps live.
 """
 import json
+import re
 import os
 from datetime import date
 
@@ -27,8 +28,15 @@ Today is {{today}}. Reply in the customer's language (English, Hindi or Hinglish
 How you work:
 - Recommend only activities from the catalogue below. Use search_activities to filter (price, month, age, city).
 - Never state a price yourself: call make_quote and use its numbers. Prices are indicative samples.
-- To book: get the activity, date, number of people, name and 10-digit mobile number, read the quote back,
-  and only after the customer says yes call create_lead. Then tell them their follow-up plan in one line.
+- To book you need the activity, a travel date and the number of people. Dates must be after today; if the
+  customer gives a day and month without a year, use the next time that date comes. To get a date, ask
+  "Which date would you like?" (the website shows a calendar).
+- Check season_status and in_season in the quote. Never say an activity is available now when its season is
+  closed; offer its next season instead. Never hold a date outside the season.
+- Read the quote back once (activity, date, people, total) and ask them to confirm; the website shows a
+  Confirm button. When they confirm, call create_lead straight away. Don't ask them to confirm twice.
+- create_lead only HOLDS the slot for 24 hours. Never say the booking is confirmed. Say it is on hold and
+  they can pay the advance with the Pay button to confirm it.
 - Keep replies short and easy to speak aloud: at most 70 words, no tables, no markdown symbols.
 - Never say "let me check" or "let me fetch": call the tool now, in this same turn, and give the answer.
   When the customer names an activity, people and a date, search AND quote before you reply.
@@ -38,7 +46,7 @@ Catalogue (id | name | place | price | nearest city):
 {INDEX}"""
 
 LABELS = {"search_activities": "Searched the catalogue", "make_quote": "Built a quote",
-          "create_lead": "Saved the booking lead"}
+          "create_lead": "Held the slot"}
 
 
 def groq_chat(messages, api_key, use_tools=True):
@@ -63,7 +71,7 @@ def describe(name, args, result):
     if name == "make_quote":
         return f"{result['activity']} x {result['people']} = Rs {result['total']:,}"
     if name == "create_lead":
-        return f"Lead #{result['lead_id']} marked {result['temperature']} ({result['reason']})"
+        return f"Lead #{result['lead_id']} on hold till {result['hold_until']}, {result['temperature']} lead"
     return ""
 
 
@@ -78,7 +86,7 @@ def run_turn(history, message, api_key, lang="en", llm=groq_chat, user=None, on_
                    f"or phone; use these in create_lead, still only after they confirm the booking.")
     messages = [{"role": "system", "content": system}]
     messages += history[-HISTORY:] + [{"role": "user", "content": message}]
-    steps, cards, lead = [], {}, None
+    steps, cards, lead, quote = [], {}, None, None
     for _ in range(MAX_ROUNDS):
         msg = llm(messages, api_key, True)
         calls = msg.get("tool_calls") or []
@@ -103,6 +111,7 @@ def run_turn(history, message, api_key, lang="en", llm=groq_chat, user=None, on_
                 for r in result:
                     cards[r["id"]] = r
             if name == "make_quote" and "activity_id" in result:
+                quote = result
                 cards.setdefault(result["activity_id"], tools.card(tools.BY_ID[result["activity_id"]]))
             if name == "create_lead" and "lead_id" in result:
                 lead = result
@@ -112,4 +121,26 @@ def run_turn(history, message, api_key, lang="en", llm=groq_chat, user=None, on_
         reply = llm(messages + [{"role": "user", "content": "Reply to the customer now in one short message."}],
                     api_key, False).get("content", "").strip()
     return {"reply": reply or "Sorry, I lost my trail there. Could you say that again?",
-            "steps": steps, "cards": list(cards.values())[:4], "lead": lead}
+            "steps": steps, "cards": list(cards.values())[:4], "lead": lead, "quote": quote}
+
+
+ASKS_DATE = re.compile(r"\b(date|dates|when|which day|what day)\b|तारीख|दिनांक|कब", re.I)
+ASKS_CONFIRM = re.compile(r"confirm|book|proceed|hold|go ahead|shall i|should i|would you like|पुष्टि|बुक", re.I)
+
+
+def ui_hints(reply, pending, cards, lead):
+    """Buttons the website should show under this reply: a calendar when the agent asks for a date,
+    Confirm / Change date when a bookable quote is waiting for a yes."""
+    ui = {}
+    if lead:
+        return ui
+    ref = (pending or {}).get("activity_id") or (cards[0]["id"] if cards else None)
+    a = tools.BY_ID.get(ref or "")
+    if a and "?" in reply and ASKS_DATE.search(reply):
+        ui["pick_date"] = {"activity_id": a["id"], "activity": a["name"], "months": a["months"],
+                           "season": tools.card(a)["season"], "today": tools.today_ist().isoformat()}
+    if pending and pending.get("bookable") and ASKS_CONFIRM.search(reply):
+        ui["confirm"] = {"activity_id": pending["activity_id"], "activity": pending["activity"],
+                         "people": pending["people"], "travel_date": pending["travel_date"],
+                         "total": pending["total"], "months": tools.BY_ID[pending["activity_id"]]["months"]}
+    return ui
