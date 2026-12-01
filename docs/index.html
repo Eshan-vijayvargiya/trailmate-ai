@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="preload" as="image" href="https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&q=72&w=1800" imagesrcset="https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&q=72&w=1200 1200w, https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&q=72&w=1800 1800w, https://images.unsplash.com/photo-1454496522488-7a8e488e8606?auto=format&fit=crop&q=72&w=2600 2600w" imagesizes="100vw">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=4">
 <script src="config.js"></script>
 </head>
 <body>
@@ -19,7 +19,39 @@
   <a class="mark" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="mk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="#ff6b4a"/></linearGradient></defs><path fill="url(#mk)" d="M2 26 L12 9 L18 18 L22 12 L30 26 Z"/><circle fill="#fff" cx="22" cy="7" r="2.6"/></svg>TrailMate</a>
   <nav><a href="#adventures">Adventures</a><a href="#how">How it works</a><a href="ops.html">Ops desk</a></nav>
   <span id="status" class="status" role="status">Checking the agent</span>
+  <button type="button" id="account" class="btn ghost acct"><span>Sign in</span></button>
 </header>
+
+<dialog id="auth" class="sheet glass" aria-labelledby="auth-title">
+  <form id="auth-form" novalidate>
+    <button type="button" class="x" data-close aria-label="Close">×</button>
+    <div class="seg" role="group" aria-label="Account">
+      <button type="button" data-mode="signup" aria-pressed="true">Create account</button>
+      <button type="button" data-mode="login" aria-pressed="false">Log in</button>
+    </div>
+    <h2 id="auth-title">Create your TrailMate account</h2>
+    <p class="sub">Sign in to chat with the agent, get quotes and keep your trips in one place.</p>
+    <label class="f only-signup">Your name<input name="name" autocomplete="name" maxlength="60"></label>
+    <label class="f">Mobile number<input name="phone" inputmode="tel" autocomplete="tel" placeholder="10-digit mobile" maxlength="16"></label>
+    <label class="f only-signup">Email <small>(optional)</small><input name="email" type="email" autocomplete="email" maxlength="120"></label>
+    <label class="f">Password<input name="password" type="password" autocomplete="new-password" minlength="6" maxlength="200"></label>
+    <label class="tick only-signup"><input type="checkbox" name="consent_call"><span>TrailMate may call or WhatsApp me about trips I looked at. I can turn this off any time.</span></label>
+    <p class="err" role="alert"></p>
+    <button type="submit" class="btn primary wide"><span>Create account</span></button>
+  </form>
+</dialog>
+
+<dialog id="me" class="sheet glass" aria-labelledby="me-title">
+  <button type="button" class="x" data-close aria-label="Close">×</button>
+  <h2 id="me-title">Your account</h2>
+  <p class="sub" id="me-info"></p>
+  <label class="tick"><input type="checkbox" id="me-consent"><span>TrailMate may call or WhatsApp me about trips I looked at.</span></label>
+  <div class="row">
+    <button type="button" id="logout" class="btn ghost"><span>Log out</span></button>
+    <button type="button" id="delete" class="btn danger"><span>Delete my data</span></button>
+  </div>
+  <p class="err" role="alert"></p>
+</dialog>
 
 <main>
 <section class="hero">
@@ -46,7 +78,7 @@
       </div>
     </div>
     <ol id="log" class="log" aria-live="polite">
-      <li class="msg bot">Hi, I'm TrailMate. Tell me what kind of thrill you want, where you're starting from and when. I'll find it, price it and hold a slot.</li>
+      <li class="msg bot">Hi, I'm TrailMate. Tell me what kind of thrill you want, where you're starting from and when. I'll find it, price it and hold a slot. You'll be asked to sign in before your first message.</li>
     </ol>
     <div class="chips" id="chips">
       <button type="button">Paragliding near Ahmedabad this month</button>
@@ -92,7 +124,7 @@
   <p>Built with FastAPI, Groq (gpt-oss-20b with tool calling) and the browser's Web Speech API. Photos from <a href="https://unsplash.com" target="_blank" rel="noopener">Unsplash</a>, used under the Unsplash License; credits are on each photo.</p>
 </footer>
 
-<script src="photos.js"></script>
-<script src="app.js"></script>
+<script src="photos.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

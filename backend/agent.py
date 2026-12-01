@@ -30,6 +30,8 @@ How you work:
 - To book: get the activity, date, number of people, name and 10-digit mobile number, read the quote back,
   and only after the customer says yes call create_lead. Then tell them their follow-up plan in one line.
 - Keep replies short and easy to speak aloud: at most 70 words, no tables, no markdown symbols.
+- Never say "let me check" or "let me fetch": call the tool now, in this same turn, and give the answer.
+  When the customer names an activity, people and a date, search AND quote before you reply.
 - If something isn't in the catalogue, say so and suggest the closest option.
 
 Catalogue (id | name | place | price | nearest city):
@@ -65,12 +67,16 @@ def describe(name, args, result):
     return ""
 
 
-def run_turn(history, message, api_key, lang="en", llm=groq_chat):
+def run_turn(history, message, api_key, lang="en", llm=groq_chat, user=None, on_tool=None):
     """history: list of {'role','content'} from earlier turns (kept by the server per session).
     Returns reply text, the steps taken, activity cards to show, and any lead created."""
     lang_hint = "the customer chose Hindi, so answer in simple Hindi (Devanagari)." if lang == "hi" \
         else "default to English."
-    messages = [{"role": "system", "content": SYSTEM.format(today=date.today().isoformat(), lang_hint=lang_hint)}]
+    system = SYSTEM.format(today=date.today().isoformat(), lang_hint=lang_hint)
+    if user:   # signed-in customer: never ask again for what we already have
+        system += (f"\nThe customer is signed in as {user['name']}, mobile {user['phone']}. Don't ask for their name "
+                   f"or phone; use these in create_lead, still only after they confirm the booking.")
+    messages = [{"role": "system", "content": system}]
     messages += history[-HISTORY:] + [{"role": "user", "content": message}]
     steps, cards, lead = [], {}, None
     for _ in range(MAX_ROUNDS):
@@ -88,6 +94,11 @@ def run_turn(history, message, api_key, lang="en", llm=groq_chat):
             except (TypeError, ValueError, json.JSONDecodeError) as e:
                 args, result = {}, {"error": f"Bad arguments: {e}"}
             steps.append({"tool": name, "label": LABELS.get(name, name), "detail": describe(name, args, result)})
+            if on_tool:
+                try:
+                    on_tool(name, args, result)
+                except Exception:   # logging must never break the conversation
+                    pass
             if name == "search_activities" and isinstance(result, list):
                 for r in result:
                     cards[r["id"]] = r

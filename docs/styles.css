@@ -303,3 +303,52 @@ footer p { margin: 4px 0; max-width: 80ch; }
 .adv { animation: card-in .7s var(--ease) backwards; }
 @keyframes card-in { from { opacity: 0; translate: 0 28px; } }
 .adv .btn { transform: translateZ(30px) translateY(var(--lift)); }
+
+/* ---------- accounts: header button, sign-in sheet, account sheet ---------- */
+.acct { padding: 9px 16px; border-radius: 999px; font-size: 14px; white-space: nowrap; }
+.sheet { position: fixed; inset: 0; margin: auto; height: fit-content; max-height: calc(100dvh - 28px); overflow-y: auto;
+  width: min(440px, calc(100% - 28px)); padding: 26px 24px 22px; border: 0; color: var(--snow); border-radius: var(--r-xl);
+  background: linear-gradient(155deg, rgba(40, 44, 96, .82), rgba(13, 17, 48, .9)); }
+.sheet[open] { animation: sheet-in .45s var(--ease); }
+.sheet::backdrop { background: rgba(5, 7, 22, .55); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+@keyframes sheet-in { from { opacity: 0; transform: translateY(18px) scale(.97); } }
+.sheet h2 { font-size: 22px; margin: 18px 0 6px; }
+.sheet .sub { margin: 0 0 18px; color: var(--snow-dim); font-size: 14.5px; }
+.sheet .x { position: absolute; top: 12px; right: 14px; width: 34px; height: 34px; border: 0; border-radius: 10px; cursor: pointer;
+  background: rgba(255, 255, 255, .08); color: var(--snow); font-size: 20px; line-height: 1; }
+.sheet .x:hover { background: rgba(255, 255, 255, .16); }
+.seg { display: inline-flex; padding: 4px; border-radius: 12px; background: rgba(0, 0, 0, .25); box-shadow: inset 0 0 0 1px var(--snow-faint); }
+.seg button { border: 0; background: none; color: var(--snow-dim); font: 600 13.5px var(--body); padding: 8px 14px; border-radius: 9px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: rgba(255, 255, 255, .14); color: var(--snow); }
+.f { display: block; margin-bottom: 12px; font-size: 13.5px; font-weight: 600; color: var(--snow-dim); }
+.f small { font-weight: 500; }
+.f input { display: block; width: 100%; margin-top: 6px; padding: 12px 14px; border-radius: 12px; border: 0; outline: 0;
+  font: 500 15px var(--body); color: var(--snow); background: rgba(0, 0, 0, .28); box-shadow: inset 0 0 0 1px var(--snow-faint); transition: box-shadow .25s; }
+.f input:focus { box-shadow: inset 0 0 0 1px rgba(255, 181, 71, .7), 0 0 0 4px rgba(255, 181, 71, .12); }
+.tick { display: flex; gap: 10px; align-items: flex-start; margin: 6px 0 14px; font-size: 13.5px; color: var(--snow-dim); cursor: pointer; }
+.tick input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--saffron); flex: none; }
+.sheet .err { min-height: 1.2em; margin: 0 0 10px; color: #ff9b85; font-size: 13.5px; }
+.btn.wide { width: 100%; }
+.sheet .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.btn.danger { color: #ffd9d0; background: rgba(255, 107, 74, .14); box-shadow: inset 0 0 0 1px rgba(255, 107, 74, .5); }
+.btn.danger:hover { --lift: -2px; background: rgba(255, 107, 74, .26); }
+.btn.danger.armed { color: #fff; background: var(--ember); }
+.auth-mode-login .only-signup { display: none; }
+@media (max-width: 640px) { .bar .status { display: none; } }
+
+/* ---------- ops: call-back list ---------- */
+.calls { margin-top: 40px; }
+.calls-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+.calls-head h2 { font-size: 28px; } .calls-head p { margin: 6px 0 0; color: var(--snow-dim); max-width: 60ch; }
+.unlock { display: flex; gap: 8px; flex-wrap: wrap; }
+.unlock input { padding: 11px 14px; border-radius: 12px; border: 0; outline: 0; font: 500 14px var(--body); color: var(--snow);
+  background: rgba(0, 0, 0, .28); box-shadow: inset 0 0 0 1px var(--snow-faint); min-width: 220px; }
+.unlock .btn { padding: 11px 16px; font-size: 14px; }
+.scroll-x { overflow-x: auto; border-radius: var(--r-md); }
+.calls table { width: 100%; min-width: 820px; border-collapse: collapse; font-size: 14px; background: rgba(255, 255, 255, .035); box-shadow: inset 0 0 0 1px var(--snow-faint); }
+.calls th, .calls td { text-align: left; vertical-align: top; padding: 11px 14px; border-bottom: 1px solid var(--snow-faint); }
+.calls th { color: var(--snow-dim); font-weight: 600; background: rgba(255, 255, 255, .04); }
+.calls td small { display: block; color: var(--snow-dim); }
+.stage { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.stage.l1 { color: var(--hot); background: rgba(255, 107, 74, .14); } .stage.l2 { color: var(--warm); background: rgba(255, 181, 71, .14); } .stage.l3 { color: var(--cold); background: rgba(122, 162, 255, .14); }
+.calls-stats { color: var(--snow-dim); font-size: 14px; margin: 0 0 12px; }

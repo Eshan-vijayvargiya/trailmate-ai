@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=4">
 <script src="config.js"></script>
 </head>
 <body>
@@ -18,7 +18,7 @@
 </header>
 <main class="ops">
   <h1>Ops desk</h1>
-  <p class="lede">Every booking the agent saves lands here, sorted by how ready the customer is. Phone numbers are masked. Refreshes every 20 seconds.</p>
+  <p class="lede">Every booking the agent saves lands here, sorted by how ready the customer is. Phone numbers are masked unless you unlock with the ops key. Refreshes every 20 seconds.</p>
   <div class="metrics" id="metrics"></div>
   <p class="report" id="report" aria-live="polite"></p>
   <div class="board">
@@ -29,6 +29,20 @@
   <section class="due">
     <h2>Follow-ups due</h2>
     <table><thead><tr><th>When</th><th>Lead</th><th>Task</th></tr></thead><tbody id="due"></tbody></table>
+  </section>
+  <section class="calls" aria-labelledby="calls-title">
+    <div class="calls-head">
+      <div><h2 id="calls-title">Call-back list</h2>
+        <p>Signed-up customers who agreed to be called and haven't booked yet. Quoted first, then searched, then signed up only.</p></div>
+      <form class="unlock" id="unlock">
+        <label class="sr" for="opskey">Ops key</label>
+        <input id="opskey" type="password" placeholder="Ops key to show full numbers" autocomplete="off">
+        <button class="btn ghost" type="submit"><span>Unlock</span></button>
+        <button class="btn primary" type="button" id="csv" disabled><span>Download CSV</span></button>
+      </form>
+    </div>
+    <p class="calls-stats" id="calls-stats"></p>
+    <div class="scroll-x"><table><thead><tr><th>Customer</th><th>Stage</th><th>What they looked at</th><th>Opening line for the call</th><th>Last seen</th></tr></thead><tbody id="calls"></tbody></table></div>
   </section>
 </main>
 <footer><p>Hot: trip within 30 days and a phone number. Warm: phone given, later date or a group with no date. Cold: no phone or no date. Demo leads are marked "Demo".</p></footer>
@@ -63,7 +77,42 @@
       status.textContent = "Waking the server (up to a minute)"; status.className = "status";
     }
   }
-  load(); setInterval(load, 20000);
+  // ---- call-back list: masked for everyone, full numbers + CSV only with the ops key ----
+  let opsKey = ""; try { opsKey = sessionStorage.getItem("tm_ops") || ""; } catch {}
+  let callRows = [];
+  async function loadCalls() {
+    const r = await fetch(API + "/api/callbacks", { cache: "no-store", headers: opsKey ? { "X-Ops-Key": opsKey } : {} });
+    if (r.status === 403) { opsKey = ""; try { sessionStorage.removeItem("tm_ops"); } catch {} document.getElementById("opskey").placeholder = "Wrong key, try again"; return loadCalls(); }
+    const d = await r.json();
+    callRows = d.rows;
+    const s = d.stats;
+    document.getElementById("calls-stats").textContent = `${s.signed_up} signed up, ${s.consented} agreed to calls, ${s.booked} booked, ${s.to_call} to call back.` + (d.unlocked ? " Full numbers shown." : " Numbers masked.");
+    document.getElementById("csv").disabled = !d.unlocked;
+    document.getElementById("calls").innerHTML = d.rows.length ? d.rows.map(c => `<tr>
+      <td><strong>${esc(c.name)}</strong><small>${esc(c.phone)}${c.email ? ", " + esc(c.email) : ""}</small></td>
+      <td><span class="stage l${c.level}">${esc(c.stage)}</span></td>
+      <td>${esc(c.interest)}</td><td>${esc(c.opener)}</td>
+      <td>${esc(c.last_seen)}<small>agreed ${esc(c.consent_at || "")}</small></td></tr>`).join("")
+      : `<tr><td colspan="5">Nobody to call back right now.</td></tr>`;
+  }
+  document.getElementById("unlock").addEventListener("submit", e => {
+    e.preventDefault();
+    opsKey = document.getElementById("opskey").value.trim();
+    try { sessionStorage.setItem("tm_ops", opsKey); } catch {}
+    document.getElementById("opskey").value = "";
+    loadCalls().catch(() => {});
+  });
+  document.getElementById("csv").addEventListener("click", () => {
+    const cols = ["name", "phone", "email", "stage", "interest", "opener", "last_seen", "consent_at"];
+    const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csv = [cols.join(","), ...callRows.map(r => cols.map(c => cell(r[c])).join(","))].join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
+    a.download = `trailmate-callbacks-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click(); URL.revokeObjectURL(a.href);
+  });
+  const tick = () => { load(); loadCalls().catch(() => {}); };
+  tick(); setInterval(tick, 20000);
 })();
 </script>
 </body>

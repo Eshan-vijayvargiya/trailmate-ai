@@ -10,6 +10,8 @@ services:
     envVars:
       - key: GROQ_API_KEY
         sync: false
+      - key: OPS_KEY          # password for the ops desk to see full phone numbers and download the call list
+        sync: false
       - key: GROQ_MODEL
         value: openai/gpt-oss-20b
       - key: PYTHON_VERSION

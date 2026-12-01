@@ -24,6 +24,82 @@
     }
   }
 
+  // ---------- accounts: sign up / log in, token kept in this browser ----------
+  const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+                  set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
+  let token = store.get("tm_token"), user = null, pending = null, mode = "signup";
+  const authDlg = $("#auth"), meDlg = $("#me"), form = $("#auth-form"), acctBtn = $("#account");
+  const F = n => form.elements.namedItem(n);
+  const authHeaders = () => token ? { Authorization: "Bearer " + token } : {};
+  const firstName = n => String(n || "").trim().split(/\s+/)[0];
+  function setUser(u) {
+    user = u;
+    acctBtn.querySelector("span").textContent = u ? "Hi, " + firstName(u.name) : "Sign in";
+  }
+  function setMode(m) {
+    mode = m;
+    form.classList.toggle("auth-mode-login", m === "login");
+    form.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === m));
+    $("#auth-title").textContent = m === "login" ? "Welcome back" : "Create your TrailMate account";
+    form.querySelector("[type=submit] span").textContent = m === "login" ? "Log in" : "Create account";
+    F("password").autocomplete = m === "login" ? "current-password" : "new-password";
+    form.querySelector(".err").textContent = "";
+  }
+  function openAuth(m = "signup") { setMode(m); authDlg.showModal(); (m === "login" ? F("phone") : F("name")).focus(); }
+  async function api(path, opts = {}) {
+    const r = await fetch(API + path, { ...opts, headers: { "Content-Type": "application/json", ...authHeaders(), ...(opts.headers || {}) } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.detail || `Error ${r.status}`); e.status = r.status; throw e; }
+    return j;
+  }
+  form.querySelector(".seg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setMode(b.dataset.mode); });
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const btn = form.querySelector("[type=submit]"), err = form.querySelector(".err");
+    const body = mode === "login"
+      ? { phone: F("phone").value, password: F("password").value }
+      : { name: F("name").value, phone: F("phone").value, email: F("email").value, password: F("password").value, consent_call: F("consent_call").checked };
+    btn.disabled = true; err.textContent = "";
+    try {
+      const out = await api("/api/auth/" + mode, { method: "POST", body: JSON.stringify(body) });
+      token = out.token; store.set("tm_token", token); setUser(out.user);
+      form.reset(); authDlg.close();
+      add(`Signed in as ${out.user.name}. ${pending ? "" : "What adventure are you planning?"}`, "bot");
+      if (pending) { const t = pending; pending = null; ask(t); }
+    } catch (x) {
+      err.textContent = x instanceof TypeError ? "Can't reach the server. It may be waking up; try again in 30 seconds." : x.message;
+    } finally { btn.disabled = false; }
+  });
+  document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => b.closest("dialog").close()));
+  acctBtn.addEventListener("click", () => {
+    if (!user) return openAuth("signup");
+    $("#me-info").textContent = `${user.name}, mobile ${user.phone}${user.email ? ", " + user.email : ""}. Member since ${user.since}.`;
+    $("#me-consent").checked = user.consent_call;
+    meDlg.querySelector(".err").textContent = "";
+    $("#delete").classList.remove("armed"); $("#delete span").textContent = "Delete my data";
+    meDlg.showModal();
+  });
+  $("#me-consent").addEventListener("change", async e => {
+    try { setUser(await api("/api/me/consent", { method: "POST", body: JSON.stringify({ consent_call: e.target.checked }) })); }
+    catch (x) { e.target.checked = !e.target.checked; meDlg.querySelector(".err").textContent = x.message; }
+  });
+  function signOut() { token = null; store.set("tm_token", null); setUser(null); sessionId = null; sessionStorage.removeItem("tm_session"); }
+  $("#logout").addEventListener("click", async () => {
+    await api("/api/auth/logout", { method: "POST" }).catch(() => {});
+    signOut(); meDlg.close(); add("You're logged out.", "bot");
+  });
+  $("#delete").addEventListener("click", async e => {
+    const b = e.currentTarget;
+    if (!b.classList.contains("armed")) { b.classList.add("armed"); b.querySelector("span").textContent = "Tap again to delete for good"; return; }
+    try { await api("/api/me", { method: "DELETE" }); signOut(); meDlg.close(); add("Your account, chats and bookings have been deleted.", "bot"); }
+    catch (x) { meDlg.querySelector(".err").textContent = x.message; }
+  });
+  async function restore() {
+    if (!token) return setUser(null);
+    try { setUser(await api("/api/me")); }
+    catch (x) { if (x.status === 401) { token = null; store.set("tm_token", null); } setUser(null); }
+  }
+
   // ---------- chat ----------
   function add(text, who, extra = "") {
     const li = document.createElement("li");
@@ -48,17 +124,19 @@
   async function ask(text) {
     text = text.trim();
     if (!text || busy) return;
+    if (!user) { pending = text; openAuth(token ? "login" : "signup"); return; }
     busy = true; sendBtn.disabled = true;
     add(text, "me");
     input.value = "";
     const wait = add(lang === "hi" ? "सोच रहा हूँ…" : "Checking the trails…", "bot typing");
     try {
       const r = await fetch(API + "/api/chat", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ message: text, session_id: sessionId, lang }),
       });
       const j = await r.json().catch(() => ({}));
       wait.remove();
+      if (r.status === 401) { signOut(); pending = text; openAuth("login"); return; }
       if (!r.ok) throw new Error(j.detail || `The agent returned an error (${r.status}).`);
       sessionId = j.session_id; sessionStorage.setItem("tm_session", sessionId);
       let extra = "";
@@ -208,5 +286,6 @@
   });
 
   health();
+  restore();
   loadCatalogue();
 })();

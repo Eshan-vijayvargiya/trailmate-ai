@@ -16,7 +16,9 @@ so prices and bookings can never be made up.
 |---|---|---|
 | **Chat agent** | Ask for an adventure, get options, a quote and a saved booking | Groq `openai/gpt-oss-20b` with **tool calling**, up to 5 tool rounds per message |
 | **Voice agent** | Tap the mic, speak in English or Hindi, hear the reply | Browser speech-to-text and text-to-speech (Web Speech API), free, no extra service |
-| **Agent steps** | Every tool the agent used, live, and a trail climbing the 3D mountain | Each tool call is logged and returned to the website |
+| **Agent steps** | Every tool the agent used, live | Each tool call is logged and returned to the website |
+| **Accounts** | Sign up or log in before chatting; the agent already knows your name and number | Salted PBKDF2 password hashes, random login tokens stored hashed, 5-tries lockout |
+| **Call-back list** | Customers who agreed to calls and searched or got a quote but didn't book, with an opening line for each call | Every tool call is logged per customer; ranked quoted > searched > signed up only; full numbers and CSV only with the ops key |
 | **Automation** | Lead scored hot/warm/cold, WhatsApp draft, follow-up plan, daily report | Rules in `tools.py`, results on the **ops desk** |
 
 ## How the agent works
@@ -46,10 +48,10 @@ the next day plus a nudge after 3 days, and everyone with a date gets the packin
 
 ## Design
 
-A topographic-map look: the hero is a live **Three.js** terrain drawn with contour lines; a saffron trail climbs one
-waypoint per agent step and plants a flag when the booking is saved. Colours follow the 60-30-10 rule: glacier-night
-navy, snowfield white, sunrise saffron for actions, with red, saffron and blue for hot, warm and cold. Type: Big Shoulders
-Display (trail-signage headlines) and Instrument Sans. Respects reduced-motion; works on mobile.
+Real photos (free under the Unsplash License, credited on each photo) under frosted-glass panels. The hero photo of
+the Himalayas settles in on load and shifts slightly with the pointer; adventure cards tilt in 3D with a light glare.
+Colours follow the 60-30-10 rule: night navy, glass and snow white, and a sunrise saffron-to-ember gradient only on
+things you can click, with red, saffron and blue for hot, warm and cold. Type: Unbounded for headings, Manrope for text.
 
 ## Run it locally
 
@@ -66,25 +68,27 @@ lead scoring, and the agent loop with a fake model (tool calls, booking, bad arg
 
 ## Deploy (free)
 
-1. **Backend on Render:** New → Blueprint → this repo (uses `render.yaml`), then add `GROQ_API_KEY` in Environment.
+1. **Backend on Render:** New → Blueprint → this repo (uses `render.yaml`), then add `GROQ_API_KEY` and `OPS_KEY` (any long password for the ops desk) in Environment.
 2. **Website on GitHub Pages:** Settings → Pages → Deploy from branch → `main`, folder `/docs`.
-3. If Render gives a different address than `https://trailmate-api.onrender.com`, put it in `docs/config.js`.
+3. If Render gives a different address than `https://trailmate-api-rxr4.onrender.com`, put it in `docs/config.js`.
 
 ## Limits and next steps
 
 - The catalogue is a **sample** of 32 real Indian adventures with indicative prices, not live inventory.
-- Leads are stored in SQLite on the free server, which resets on redeploy. Next: Postgres or Google Sheets.
+- Leads and accounts are stored in SQLite on the free server, which can be wiped when it restarts or redeploys. Next: a free Postgres database.
+- Calls only go to customers who ticked the consent box, and anyone can turn it off or delete all their data from their account. A real launch would also check numbers against India's Do Not Disturb (NCPR) registry and add OTP verification of the phone number.
 - Voice works in Chrome and Edge. Next: real phone calls with Twilio and WhatsApp sending via the WhatsApp Business API.
 
 ## Project layout
 
 ```
-backend/main.py      FastAPI: /api/chat, /api/activities, /api/ops, /api/health
+backend/main.py      FastAPI: /api/chat, /api/activities, /api/ops, /api/health, /api/auth/*, /api/me, /api/callbacks
+backend/accounts.py  sign-up/log-in, consent, delete-my-data, per-customer activity, call-back list
 backend/agent.py     the tool-calling loop and the system prompt
 backend/tools.py     search, quote, lead saving, scoring, follow-ups, ops report
 backend/data/        activities.json (sample catalogue)
-docs/                the website: index.html, ops.html, styles.css, app.js, terrain.js (Three.js)
-tests/test_agent.py  offline tests with a fake model
+docs/                the website: index.html, ops.html, styles.css, app.js, photos.js (Unsplash photo credits)
+tests/               offline tests: the agent with a fake model, accounts and the call-back list
 ```
 
 Built by **Eshan Vijayvargiya**, PGDM (Data Science & Analytics), Narayana Business School:
