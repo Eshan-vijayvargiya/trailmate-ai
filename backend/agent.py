@@ -1,0 +1,104 @@
+"""TrailMate's brain: a tool-calling loop on Groq.
+
+1. Send the conversation + the 3 tool descriptions to the model.
+2. If it asks for a tool, run the Python function and send back the result.
+3. Repeat (max 5 rounds) until it writes a normal reply.
+Every tool call is recorded, so the website can show the agent's steps live.
+"""
+import json
+import os
+from datetime import date
+
+import requests
+
+import tools
+
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
+MAX_ROUNDS = 5
+HISTORY = 12
+
+INDEX = "\n".join(f"{a['id']} | {a['name']} | {a['place']} | from Rs {a['price']} | near {a['near']}"
+                  for a in tools.ACTIVITIES)
+
+SYSTEM = f"""You are TrailMate, a friendly booking agent for an Indian adventure-travel company.
+Today is {{today}}. Reply in the customer's language (English, Hindi or Hinglish), {{lang_hint}}
+
+How you work:
+- Recommend only activities from the catalogue below. Use search_activities to filter (price, month, age, city).
+- Never state a price yourself: call make_quote and use its numbers. Prices are indicative samples.
+- To book: get the activity, date, number of people, name and 10-digit mobile number, read the quote back,
+  and only after the customer says yes call create_lead. Then tell them their follow-up plan in one line.
+- Keep replies short and easy to speak aloud: at most 70 words, no tables, no markdown symbols.
+- If something isn't in the catalogue, say so and suggest the closest option.
+
+Catalogue (id | name | place | price | nearest city):
+{INDEX}"""
+
+LABELS = {"search_activities": "Searched the catalogue", "make_quote": "Built a quote",
+          "create_lead": "Saved the booking lead"}
+
+
+def groq_chat(messages, api_key, use_tools=True):
+    body = {"model": MODEL, "messages": messages, "temperature": 0.3}
+    if use_tools:
+        body["tools"], body["tool_choice"] = tools.TOOLS_SPEC, "auto"
+    if MODEL.startswith("openai/gpt-oss"):
+        body["reasoning_effort"] = "low"
+    r = requests.post(GROQ_URL, headers={"Authorization": f"Bearer {api_key}"}, json=body, timeout=45)
+    if r.status_code != 200:
+        raise RuntimeError(f"Groq error {r.status_code}: {r.text[:200]}")
+    return r.json()["choices"][0]["message"]
+
+
+def describe(name, args, result):
+    """One readable line per tool call for the 'agent steps' panel."""
+    if name == "search_activities":
+        filters = ", ".join(f"{k}={v}" for k, v in args.items() if v not in ("", None) and k != "limit")
+        return f"{len(result)} match(es)" + (f" for {filters}" if filters else "")
+    if isinstance(result, dict) and result.get("error"):
+        return result["error"]
+    if name == "make_quote":
+        return f"{result['activity']} x {result['people']} = Rs {result['total']:,}"
+    if name == "create_lead":
+        return f"Lead #{result['lead_id']} marked {result['temperature']} ({result['reason']})"
+    return ""
+
+
+def run_turn(history, message, api_key, lang="en", llm=groq_chat):
+    """history: list of {'role','content'} from earlier turns (kept by the server per session).
+    Returns reply text, the steps taken, activity cards to show, and any lead created."""
+    lang_hint = "the customer chose Hindi, so answer in simple Hindi (Devanagari)." if lang == "hi" \
+        else "default to English."
+    messages = [{"role": "system", "content": SYSTEM.format(today=date.today().isoformat(), lang_hint=lang_hint)}]
+    messages += history[-HISTORY:] + [{"role": "user", "content": message}]
+    steps, cards, lead = [], {}, None
+    for _ in range(MAX_ROUNDS):
+        msg = llm(messages, api_key, True)
+        calls = msg.get("tool_calls") or []
+        if not calls:
+            reply = (msg.get("content") or "").strip()
+            break
+        messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
+        for c in calls:
+            name = c["function"]["name"]
+            try:
+                args = json.loads(c["function"].get("arguments") or "{}")
+                result = tools.RUN[name](**args) if name in tools.RUN else {"error": f"Unknown tool {name}"}
+            except (TypeError, ValueError, json.JSONDecodeError) as e:
+                args, result = {}, {"error": f"Bad arguments: {e}"}
+            steps.append({"tool": name, "label": LABELS.get(name, name), "detail": describe(name, args, result)})
+            if name == "search_activities" and isinstance(result, list):
+                for r in result:
+                    cards[r["id"]] = r
+            if name == "make_quote" and "activity_id" in result:
+                cards.setdefault(result["activity_id"], tools.card(tools.BY_ID[result["activity_id"]]))
+            if name == "create_lead" and "lead_id" in result:
+                lead = result
+            messages.append({"role": "tool", "tool_call_id": c.get("id", name), "name": name,
+                             "content": json.dumps(result, ensure_ascii=False)[:4000]})
+    else:
+        reply = llm(messages + [{"role": "user", "content": "Reply to the customer now in one short message."}],
+                    api_key, False).get("content", "").strip()
+    return {"reply": reply or "Sorry, I lost my trail there. Could you say that again?",
+            "steps": steps, "cards": list(cards.values())[:4], "lead": lead}

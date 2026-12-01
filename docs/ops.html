@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrailMate ops desk: leads, follow-ups and the daily report</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script src="config.js"></script>
+</head>
+<body>
+<header class="bar">
+  <a class="mark" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 26 L12 9 L18 18 L22 12 L30 26 Z"/><circle cx="22" cy="7" r="2.6"/></svg>TrailMate</a>
+  <nav><a href="./#console">Talk to the agent</a><a href="./#adventures">Adventures</a></nav>
+  <span id="status" class="status" role="status">Loading</span>
+</header>
+<main class="ops">
+  <h1>Ops desk</h1>
+  <p class="lede">Every booking the agent saves lands here, sorted by how ready the customer is. Phone numbers are masked. Refreshes every 20 seconds.</p>
+  <div class="metrics" id="metrics"></div>
+  <p class="report" id="report" aria-live="polite"></p>
+  <div class="board">
+    <section class="col hot"><h2>Hot</h2><div id="hot"></div></section>
+    <section class="col warm"><h2>Warm</h2><div id="warm"></div></section>
+    <section class="col cold"><h2>Cold</h2><div id="cold"></div></section>
+  </div>
+  <section class="due">
+    <h2>Follow-ups due</h2>
+    <table><thead><tr><th>When</th><th>Lead</th><th>Task</th></tr></thead><tbody id="due"></tbody></table>
+  </section>
+</main>
+<footer><p>Hot: trip within 30 days and a phone number. Warm: phone given, later date or a group with no date. Cold: no phone or no date. Demo leads are marked "Demo".</p></footer>
+<script>
+(() => {
+  const API = (window.TRAILMATE_API || "").replace(/\/$/, "");
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const rupees = n => "₹" + Number(n || 0).toLocaleString("en-IN");
+  const status = document.getElementById("status");
+  async function load() {
+    try {
+      const d = await (await fetch(API + "/api/ops", { cache: "no-store" })).json();
+      status.textContent = "Live"; status.className = "status on";
+      const m = d.metrics;
+      document.getElementById("metrics").innerHTML = [
+        ["Leads", m.leads, ""], ["Hot", m.hot, "hot"], ["Warm", m.warm, "warm"], ["Cold", m.cold, "cold"],
+        ["Pipeline (hot + warm)", rupees(m.pipeline), ""]].map(([k, v, c]) =>
+        `<div class="metric ${c}"><span>${k}</span><b>${v}</b></div>`).join("");
+      document.getElementById("report").textContent = d.report;
+      for (const t of ["hot", "warm", "cold"]) {
+        const rows = d.leads.filter(l => l.temperature === t);
+        document.getElementById(t).innerHTML = rows.length ? rows.map(l => `<article class="lead">
+          <strong>${esc(l.name)}</strong> <span>#${l.id}</span>
+          <p>${esc(l.activity)}, ${l.people} ${l.people > 1 ? "people" : "person"}${l.travel_date ? ", " + esc(l.travel_date) : ""}</p>
+          <p>${rupees(l.total)}, ${esc(l.phone)}, ${esc(l.reason)}</p>
+          <details><summary>WhatsApp draft</summary><p>${esc(l.whatsapp)}</p></details></article>`).join("")
+          : `<p class="lede">No ${t} leads yet.</p>`;
+      }
+      document.getElementById("due").innerHTML = d.followups.map(f =>
+        `<tr><td>${esc(f.due)}</td><td>#${f.lead_id} ${esc(f.name)}</td><td>${esc(f.task)}</td></tr>`).join("");
+    } catch {
+      status.textContent = "Waking the server (up to a minute)"; status.className = "status";
+    }
+  }
+  load(); setInterval(load, 20000);
+})();
+</script>
+</body>
+</html>

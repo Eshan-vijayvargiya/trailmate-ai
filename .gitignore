@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.env
+backend/data/leads.db
+tests/test_leads.db
+.venv/
